@@ -32,8 +32,9 @@
  * placed in viewport numbers against a container-relative origin would sit one toolbar-and-tabbar
  * off target, and nothing would fail). The mobile 「⋯」 is not placed here: it hangs off
  * `.mob-toolbar`, which is `position: sticky; top: 0` and therefore pinned to the top of the
- * window, and `p1-popup-placement-contract` measures its three 44px rows at 140px against the
- * 360px the window cannot be resized below — the one popup in the shell that cannot overflow.
+ * window, and `p1-popup-placement-contract` measures its rows against the window the app cannot be
+ * resized below (3 overflow rows × 44px + the 56px bar = 188px against 360px) — the one popup in
+ * the shell that cannot overflow.
  *
  * Nothing here listens to resize or scroll: a popup is mounted on an interaction, laid out in
  * the same commit and thrown away when it closes, so one measurement at the moment of opening

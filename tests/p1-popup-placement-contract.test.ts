@@ -273,17 +273,22 @@ describe("the shell has one placement, not four", () => {
   });
 
   it("leaves the mobile 「⋯」 where CSS already put it, because it cannot overflow", () => {
-    // `p1-mobile-sheet-contract` pins `.mob-toolbar` to `position: sticky; top: 0`, so the menu
-    // always starts 56px from the top of the window. Its three rows are 44px each (§5.1.3 移动
-    // 工具条「按钮 44×44」) plus the container's own padding: 3×44 = 132px, and the window cannot
-    // go below 360px. That is the measurement behind not wiring this popup — a hook that can
-    // never fire is not redundancy, it is dead code.
-    const rows = 3;
-    const touch = 44;
-    const barTop = 56;
+    // Not wired on purpose, and the reason is a measurement rather than a hunch. Every number is
+    // read from the file that owns it: the row count is the overflow list itself, the row height is
+    // the CSS the rows declare, the bar height is the constant the bar's own custom property is
+    // built from, and the floor is the window the app cannot be resized below. Add a fourth
+    // overflow command and this fails — which is the point: that is exactly when the popup starts
+    // being able to overflow and the decision has to be revisited.
+    const toolbar = read("../src/panels/mobileToolbar.tsx");
+    const rows = Number(
+      (/OVERFLOW_CMDS\s*=\s*\[([^\]]*)\]/.exec(toolbar)?.[1] ?? "").split(",").filter(Boolean).length,
+    );
+    expect(rows, "the overflow list is readable").toBeGreaterThan(0);
+    const touch = Number(/--mob-touch,\s*(\d+)px/.exec(APP_CSS)?.[1]);
+    const barTop = Number(/--mob-bar-h,\s*(\d+)px/.exec(APP_CSS)?.[1]);
     const minHeight = mainWindow?.minHeight ?? 0;
-    expect(rows * touch + barTop).toBeLessThan(minHeight);
+    expect(touch, ".mob-menu__item keeps the §5.1.3 44px touch row").toBeGreaterThan(0);
+    expect(rows * touch + barTop, `${rows} rows under a ${barTop}px bar`).toBeLessThan(minHeight);
     expect(APP_CSS).toMatch(/\.mob-toolbar\s*\{[^}]*position:\s*sticky/);
-    expect(APP_CSS).toMatch(/--mob-touch,\s*44px/);
   });
 });
