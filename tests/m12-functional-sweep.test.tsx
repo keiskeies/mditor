@@ -116,6 +116,13 @@ async function openWorkspaceRoot(): Promise<void> {
   await waitFor(() => expect(screen.getByTestId("tree-alpha.md")).toBeTruthy());
 }
 
+/** A menu row's availability, read off `aria-disabled` and never off `.disabled`: the
+ *  menubar marks an unavailable row `aria-disabled` and keeps it focusable (APG), so every
+ *  row is `disabled === false` — the parity loop above asserts that once, exhaustively. */
+function rowOff(cmd: string): boolean {
+  return screen.getByTestId(`menuitem-${cmd}`).getAttribute("aria-disabled") === "true";
+}
+
 /* ------------------------------------------------------------------ */
 /* 1. menu bar: every menu, every item, enabled parity (FR-ui-01)     */
 /* ------------------------------------------------------------------ */
@@ -149,7 +156,18 @@ describe("menu bar completeness (FR-ui-01)", () => {
         const label = btn.textContent!.trim();
         expect(label.length, `label of ${it.command}`).toBeGreaterThan(0);
         expect(label, `no raw id in ${m.id}`).not.toContain(it.command);
-        expect(btn.disabled, `enabled state of ${it.command}`).toBe(!commands.isEnabled(it.command));
+        // Enabled parity, read off `aria-disabled` instead of `.disabled`. The menubar
+        // marks an unavailable row with `aria-disabled` and keeps it focusable (APG:
+        // 「Disabled menu items are focusable but cannot be activated」; 裁决 18 for the
+        // same reason), so `.disabled` is now false for all 44+ rows and would assert
+        // nothing. The two extra lines are what the HTML-disabled version used to give
+        // for free and must not regress: no row is ever a *real* disabled control, and
+        // every row stays out of the Tab sequence for the roving group.
+        expect(btn.getAttribute("aria-disabled"), `enabled state of ${it.command}`).toBe(
+          commands.isEnabled(it.command) ? "false" : "true",
+        );
+        expect(btn.disabled, `${it.command} must stay focusable`).toBe(false);
+        expect(btn.getAttribute("tabindex"), `${it.command} is not a Tab stop`).toBe("-1");
       }
       fireEvent.keyDown(window, { key: "Escape" });
       await waitFor(() => expect(screen.queryByTestId("menuitem-file.new")).toBeNull());
@@ -513,13 +531,18 @@ describe("tab strip buttons (FR-tab-01/02, FR-file-08)", () => {
   it("menu 文件 -> 关闭标签页 closes the active clean tab", async () => {
     await mountWithDoc();
     fireEvent.click(screen.getByTestId("menu-file"));
-    const btn = screen.getByTestId("menuitem-tab.close") as HTMLButtonElement;
-    expect(btn.disabled).toBe(false);
+    const btn = screen.getByTestId("menuitem-tab.close");
+    expect(btn.getAttribute("aria-disabled")).toBe("false");
     fireEvent.click(btn);
     await waitFor(() => expect(useTabs.getState().tabs.length).toBe(0));
-    // with nothing open the item is disabled, never a dead click
+    // with nothing open the item is unavailable, never a dead click — reachable and
+    // announced, just inert (`aria-disabled`, and `runCommand` re-checks `enabled()`)
     fireEvent.click(screen.getByTestId("menu-file"));
-    expect((screen.getByTestId("menuitem-tab.close") as HTMLButtonElement).disabled).toBe(true);
+    const off = screen.getByTestId("menuitem-tab.close");
+    expect(off.getAttribute("aria-disabled")).toBe("true");
+    const before = useTabs.getState().tabs.length;
+    fireEvent.click(off);
+    expect(useTabs.getState().tabs.length).toBe(before);
   });
 
   it("a dirty close goes through 保存/不保存/取消 and the title carries *", async () => {
@@ -649,7 +672,7 @@ describe("sidebar (FR-file-01/11/12, FR-nav-01, FR-search-04)", () => {
     // without a selection the menu row is disabled, not dead
     useTree.setState({ selected: null });
     fireEvent.click(screen.getByTestId("menu-file"));
-    expect((screen.getByTestId("menuitem-file.copyPath") as HTMLButtonElement).disabled).toBe(true);
+    expect(rowOff("file.copyPath")).toBe(true);
   });
 
   it("sidebar tabs switch 文件 / 大纲 / 搜索, and an outline row jumps the editor", async () => {
@@ -1135,7 +1158,7 @@ it("edit commands are disabled with no editor mounted (no dead affordances)", as
   await waitFor(() => expect(screen.getByTestId("welcome")).toBeTruthy());
   fireEvent.click(screen.getByTestId("menu-edit"));
   for (const id of ["edit.bold", "edit.heading1", "edit.insertTable", "edit.trimTrailingWhitespace"]) {
-    expect((screen.getByTestId(`menuitem-${id}`) as HTMLButtonElement).disabled).toBe(true);
+    expect(rowOff(id), id).toBe(true);
   }
 });
 
@@ -1271,19 +1294,19 @@ describe("file-menu gating (FR-nav-06 no dead affordances)", () => {
     await waitFor(() => expect(screen.getByTestId("menubar")).toBeTruthy());
     fireEvent.click(screen.getByTestId("menu-file"));
     for (const id of ["file.newFolder", "file.refreshTree", "file.rename", "file.remove", "file.copyPath", "file.revealInFolder"]) {
-      expect((screen.getByTestId(`menuitem-${id}`) as HTMLButtonElement).disabled, id).toBe(true);
+      expect(rowOff(id), id).toBe(true);
     }
     fireEvent.keyDown(window, { key: "Escape" }); // the next click on the same button would close it
     await waitFor(() => expect(screen.queryByTestId("menuitem-file.newFolder")).toBeNull());
     await openWorkspaceRoot();
     fireEvent.click(screen.getByTestId("menu-file"));
-    expect((screen.getByTestId("menuitem-file.newFolder") as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByTestId("menuitem-file.refreshTree") as HTMLButtonElement).disabled).toBe(false);
+    expect(rowOff("file.newFolder")).toBe(false);
+    expect(rowOff("file.refreshTree")).toBe(false);
     fireEvent.keyDown(window, { key: "Escape" });
     fireEvent.click(screen.getByTestId("tree-alpha.md"));
     fireEvent.click(screen.getByTestId("menu-file"));
     for (const id of ["file.rename", "file.remove", "file.copyPath", "file.revealInFolder"]) {
-      expect((screen.getByTestId(`menuitem-${id}`) as HTMLButtonElement).disabled, id).toBe(false);
+      expect(rowOff(id), id).toBe(false);
     }
   });
 

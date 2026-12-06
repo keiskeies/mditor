@@ -40,6 +40,12 @@ function warnToasts(): string[] {
   return useUi.getState().toasts.filter((x) => x.kind === "warn").map((x) => x.msg);
 }
 
+/** Is a menubar row marked unavailable? `aria-disabled`, never `.disabled`: see the
+ * 文件-menu test for why the menubar keeps unavailable rows focusable. */
+function menuRowOff(testId: string): boolean {
+  return screen.getByTestId(testId).getAttribute("aria-disabled") === "true";
+}
+
 async function mk(path: string): Promise<string> {
   const r = await openFile(path);
   expect(r.ok, `open ${path} should succeed: ${r.ok ? "" : r.error}`).toBe(true);
@@ -376,16 +382,20 @@ describe("FR-tab-02 tab context menu", () => {
     await screen.findByTestId("app-shell");
     await mk("/Root/f1.md");
     fireEvent.click(screen.getByTestId("menu-file"));
-    // one tab: others/right are dead ends, so they are disabled (FR-nav-06)
-    expect(screen.getByTestId("menuitem-tab.closeOthers")).toBeDisabled();
-    expect(screen.getByTestId("menuitem-tab.closeToRight")).toBeDisabled();
-    expect(screen.getByTestId("menuitem-tab.closeAll")).toBeEnabled();
+    // one tab: others/right are dead ends, so they are unavailable (FR-nav-06). The menubar
+    // spells that `aria-disabled` rather than the HTML attribute — APG: 「Disabled menu items
+    // are focusable but cannot be activated」+「When a menu item is disabled, aria-disabled is
+    // set to true」, and 裁决 18 already decided the same for the palette. `.disabled` would
+    // be false for every row here, which is exactly why this reads the attribute.
+    expect(menuRowOff("menuitem-tab.closeOthers")).toBe(true);
+    expect(menuRowOff("menuitem-tab.closeToRight")).toBe(true);
+    expect(menuRowOff("menuitem-tab.closeAll")).toBe(false);
     await mk("/Root/f2.md");
-    expect(screen.getByTestId("menuitem-tab.closeOthers")).toBeEnabled();
+    expect(menuRowOff("menuitem-tab.closeOthers")).toBe(false);
     // closeToRight counts from the *active* tab, which is f2 (rightmost)
-    expect(screen.getByTestId("menuitem-tab.closeToRight")).toBeDisabled();
+    expect(menuRowOff("menuitem-tab.closeToRight")).toBe(true);
     useTabs.getState().setActive(useTabs.getState().tabs[0]!.id);
-    await waitFor(() => expect(screen.getByTestId("menuitem-tab.closeToRight")).toBeEnabled());
+    await waitFor(() => expect(menuRowOff("menuitem-tab.closeToRight")).toBe(false));
   });
 
   it("关闭所有标签 through the 文件 menu runs the guarded flow", async () => {

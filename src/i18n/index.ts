@@ -9,6 +9,9 @@ const zh: Dict = {
   "menu.go": "转到",
   "menu.window": "窗口",
   "menu.help": "帮助",
+  // APG names the aria-label branch of the menubar naming rule: our strip has no visible
+  // title to point `aria-labelledby` at, so the name has to be authored.
+  "menu.bar": "菜单栏",
   "cmd.newFile": "新建文件",
   "cmd.openFile": "打开文件…",
   "cmd.openFolder": "打开文件夹…",
@@ -400,6 +403,7 @@ const en: Dict = {
   "menu.go": "Go",
   "menu.window": "Window",
   "menu.help": "Help",
+  "menu.bar": "Menu bar",
   "cmd.newFile": "New File",
   "cmd.openFile": "Open File…",
   "cmd.openFolder": "Open Folder…",

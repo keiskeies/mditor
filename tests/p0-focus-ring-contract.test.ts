@@ -105,15 +105,20 @@ describe("§5.7 SC 2.4.7 — the focus ring is declared once", () => {
   it("moves the ring inward only on the enumerated flush surfaces", () => {
     // Each of these is drawn against an edge it cannot escape: the 24px status bar
     // (`--status-h`, last row of an overflow:hidden root), the tab strip
-    // (`overflow-y: hidden` with the tabs stretched to `--tab-h`), the sidebar
-    // scroller that fills the panel, the editor frame, and the mobile sheet/menu rows
-    // that sit flush inside a fixed-height row. Adding to this list means naming that
-    // edge — which is the whole point: "it looked better inset" is not an edge.
+    // (`overflow-y: hidden` with the tabs stretched to `--tab-h`), the menubar strip
+    // (mirror image: `--menu-h` and the **first** row of that same overflow:hidden root,
+    // so the ring is cut by the top window edge), the popup rows (100% wide inside a
+    // 1px-bordered panel, where the protruding ring lands on the border and shadow), the
+    // sidebar scroller that fills the panel, the editor frame, and the mobile sheet/menu
+    // rows that sit flush inside a fixed-height row. Adding to this list means naming
+    // that edge — which is the whole point: "it looked better inset" is not an edge.
     const allowed = [
       ".sidebar__tree:focus-visible",
       ".breadcrumb__crumb:focus-visible",
       ".statusbar__cell--btn:focus-visible",
       ".tab:focus-visible",
+      ".menubar__item:focus-visible",
+      ".menu__row:focus-visible",
       ".cm-editor:has(.cm-content:focus-visible)",
       ".mob-sheet__x:focus-visible",
       ".mob-sheet__row:focus-visible",

@@ -47,6 +47,14 @@
    但墨色同时从 opacity .92 升到 1（深色 8.69→9.56、浅色 10.55→12.36），
    是两条都偏弱的通道而非「只有背景」；open 用 --bg-active 后步进为 ΔL* 5.82。 */
 .menubar__item--open { background: var(--bg-active); opacity: 1; }
+/* §5.4「MenuBar 键盘」makes the six headings a keyboard stop, so the global
+   `offset: 2px` ring suddenly has to survive this geometry: `.menubar` is the **first
+   row of an `overflow: hidden` root** (`tokens.css` `body { overflow: hidden }`) and
+   `.menubar__item` is `height: 100%` of a `--menu-h` bar with `align-items: stretch`, so
+   the button's top edge *is* the window's top edge. A protruding ring was cut off there
+   and, below, fell onto the tab strip. Inset is the same fix already recorded for the
+   24px status bar at the other end of the window — same global ring, drawn inward. */
+.menubar__item:focus-visible { outline-offset: -2px; }
 .menu {
   position: absolute;
   top: 100%;
@@ -68,8 +76,28 @@
   padding: 5px 14px;
   text-align: left;
 }
-.menu__row:hover:not(:disabled) { background: var(--bg-hover); }
-.menu__row:disabled { opacity: 0.45; cursor: default; }
+/* FR-nav: an unavailable row is `aria-disabled`, not HTML-disabled, so the attribute
+   selector is what carries the affordance (see `itemRows` in menuBar.tsx for the two
+   precedents). `--fg-faint` rather than the previous `opacity: .45` because opacity is
+   applied to the element, and a row is now a focus stop — it dims its own focus ring, so
+   `--accent` on `--bg-side` falls from 6.43:1 dark / 4.67:1 light to 2.43 / 1.92 (alpha
+   blended in sRGB, the way `opacity` composites; linear-light blending is lower still, so
+   both readings miss the 3:1 that SC 1.4.11 asks of a focus indicator). The dimmed *ink*
+   is not itself a compliance
+   failure (SC 1.4.3 exempts inactive components); it is a legibility one, because a
+   greyed row is still the sentence that explains why the command is greyed. `--fg-faint`
+   is 4.44:1 dark / 4.09:1 light on this surface and still reads as disabled against an
+   enabled row's 11.24 / 13.17 — while leaving the ring at full strength. Same ink as
+   `.mob-menu__item[aria-disabled="true"]`. */
+.menu__row:hover:not([aria-disabled="true"]) { background: var(--bg-hover); }
+.menu__row[aria-disabled="true"] { color: var(--fg-faint); cursor: default; }
+/* The desktop counterpart of `.mob-menu__item:focus-visible`, for the same geometric
+   reason: rows are `width: 100%` inside a popup whose 1px `--border` is its visual edge,
+   so a ring at `offset: 2px` is drawn on the popup's border and over its shadow — an
+   indicator that looks like it belongs to the window instead of the row. Inset keeps it
+   on the surface the user is reading. Unavailable rows take the ring too: they are
+   focusable on purpose, and the ring is what makes 「看得见但禁用」 legible. */
+.menu__row:focus-visible { outline-offset: -2px; }
 /* F-21 「14px 线性图标 + 文本」: the glyph is a gutter, never the name — the label span
    keeps the whole accessible name (the icon is `aria-hidden`) and the accel column stays
    right-aligned by the row's own `space-between`. The icon sits *inside* the label so the
@@ -78,6 +106,9 @@
 .menu__label { display: inline-flex; align-items: center; }
 .menu__icon { margin-right: 8px; color: var(--fg-faint); }
 .menu__accel { color: var(--fg-dim); font-size: 12px; }
+/* The accel column sets its own ink, so it has to opt out of the row's or a greyed row
+   keeps a bright chord — the one part of the row that still advertises an action. */
+.menu__row[aria-disabled="true"] .menu__accel { color: inherit; }
 /* F-21: an icon-only control that used to draw a character keeps its 24px target — it only
    needs the glyph centered where a text glyph centered itself. The grid-hosted ones
    (`settings__x`, `start__toggle`, `conflictdiff__close`) already do that with `place-items`. */

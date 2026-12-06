@@ -151,13 +151,42 @@ export const MENUS: Menu[] = [
   },
 ];
 
+/** The row indices the arrow-key walk visits — every non-separator row, **including the
+ * unavailable ones**. Two precedents agree here, and neither is a preference:
+ *
+ *  - The ARIA menu pattern states it twice: 「Disabled menu items are focusable but cannot
+ *    be activated」 and 「When a menu item is disabled, aria-disabled is set to true」.
+ *  - 裁决 18 (《00》 FR-nav-03) already decided exactly this for the command palette —
+ *    `enabled() === false` rows stay listed with `aria-disabled` because 「看不见 vs
+ *    看得见但禁用，可发现性完全不同」.
+ *
+ * A row the walk steps over is a row a screen-reader user never hears, so they cannot
+ * learn that 关闭右侧标签 exists or that it is greyed because the active tab is rightmost.
+ * Native menus (Win32 skips MF_GRAYED, NSMenu skips insensitive items) do jump them, which
+ * is the one place this deviates from the desktop look-alike — accepted because the
+ * discoverability cost is real and the deviation costs a keyboard user nothing: the row
+ * takes the ring but does not act (see the click guard). */
+function itemRows(m: Menu): number[] {
+  return m.items.map((it, i) => (it.command && !it.sep ? i : -1)).filter((i) => i >= 0);
+}
+
+const titleId = (menuId: string): string => `menu-title-${menuId}`;
+const rowId = (menuId: string, idx: number): string => `menu-row-${menuId}-${idx}`;
+
 export function MenuBar() {
   const openId = useUi((s) => s.menuOpen);
   const setMenuOpen = useUi((s) => s.setMenuOpen);
   const lang = useSettings((s) => s.settings.language);
   const tabCount = useTabs((s) => s.tabs.length);
   const ref = useRef<HTMLDivElement>(null);
-  const [hoverId, setHoverId] = useState<string | null>(null);
+  // Which top-level item owns the group's single Tab stop. `openId` wins while a menu
+  // is open (see `stopIdx`), so this is the keyboard/pointer position when nothing is
+  // open; it starts at 0 because a roving group needs an entry point before any input.
+  const [stopIdx, setStopIdx] = useState(0);
+  // A row to focus once the menu it belongs to is in the DOM. Deferred through state
+  // because opening a menu and asking for its first row happen in the same key press,
+  // and the rows do not exist until React has rendered them.
+  const [wantRow, setWantRow] = useState<{ menu: string; row: number } | null>(null);
 
   useEffect(() => {
     void lang;
@@ -179,38 +208,205 @@ export function MenuBar() {
     };
   }, [openId, setMenuOpen]);
 
-  const active = openId ?? hoverId;
+  // Focus the row some key press asked for. Runs after the commit that created it,
+  // which is the whole reason this is an effect rather than a call in the handler.
+  useEffect(() => {
+    if (!wantRow) return;
+    setWantRow(null);
+    if (openId !== wantRow.menu) return; // dismissed between the request and the commit
+    document.getElementById(rowId(wantRow.menu, wantRow.row))?.focus();
+  }, [wantRow, openId]);
+
+  function focusTitle(idx: number): void {
+    const m = MENUS[idx];
+    if (m) document.getElementById(titleId(m.id))?.focus();
+  }
+
+  /** §5.4「MenuBar 键盘」while a top-level item has focus.
+   *
+   * ←/→ move the *focus* when nothing is open and swap the *open menu* when something
+   * is — the second half is what makes a press-and-drag across the strip unnecessary.
+   * Both ends wrap: the strip is a closed ring of six headings, and the tab strip this
+   * sits above already wraps, so "the last menu" is not a place worth stopping at.
+   *
+   * ↑/↓ open the menu and land on its first/last row — including a greyed one, because
+   * a row the walk steps over is a row a screen reader never announces. Enter and Space
+   * are deliberately absent: they already activate the button, and Windows leaves focus
+   * on the heading in that case — ArrowDown then enters. Keeping them out of this handler
+   * means one activation path (the button's own click) instead of two. */
+  function onTitleKeyDown(e: React.KeyboardEvent<HTMLButtonElement>, mi: number) {
+    const m = MENUS[mi];
+    if (!m) return;
+    const isOpen = openId === m.id;
+    switch (e.key) {
+      case "ArrowRight":
+      case "ArrowLeft": {
+        e.preventDefault();
+        const next = (mi + (e.key === "ArrowRight" ? 1 : -1) + MENUS.length) % MENUS.length;
+        setStopIdx(next);
+        focusTitle(next);
+        if (isOpen) setMenuOpen(MENUS[next]!.id);
+        break;
+      }
+      case "ArrowDown":
+      case "ArrowUp": {
+        e.preventDefault();
+        setStopIdx(mi);
+        if (!isOpen) setMenuOpen(m.id);
+        // The menu opens even when every row is unavailable: the greyed rows are the
+        // answer to「为什么这条不能用」(裁决 18 says the same of the palette, and
+        // FR-nav-06 forbids the dead affordance). `rows.length` only guards the
+        // impossible case of a heading with no rows at all, which keeps the ring on the
+        // heading instead of reaching for a row that was never rendered.
+        const rows = itemRows(m);
+        if (rows.length) setWantRow({ menu: m.id, row: e.key === "ArrowDown" ? rows[0]! : rows[rows.length - 1]! });
+        break;
+      }
+    }
+  }
+
+  /** §5.4「MenuBar 键盘」inside an open menu.
+   *
+   * ↑/↓ do **not** wrap, unlike ←/→ above. A heading strip has no meaningful ends, but
+   * a 17-row 文件 menu does, and teleporting from its last row to its first is how a
+   * keyboard user loses their place; Windows and VS Code both stop at the ends and so
+   * does this.
+   *
+   * Tab dismisses the menu (the row unmounts, so leaving it open would strand a floating
+   * panel that no click-away listener can see — mouse dismissal cannot fire for a
+   * keyboard user). Escape returns focus to the heading that opened it, per §5.4's
+   * 「返回焦点」 idiom in the Settings row. */
+  function onRowKeyDown(e: React.KeyboardEvent<HTMLButtonElement>, m: Menu, ri: number) {
+    const mi = MENUS.findIndex((x) => x.id === m.id);
+    switch (e.key) {
+      case "ArrowDown":
+      case "ArrowUp": {
+        e.preventDefault();
+        const rows = itemRows(m);
+        const pos = rows.indexOf(ri);
+        if (pos < 0) break;
+        const nextPos = e.key === "ArrowDown" ? Math.min(pos + 1, rows.length - 1) : Math.max(pos - 1, 0);
+        setWantRow({ menu: m.id, row: rows[nextPos]! });
+        break;
+      }
+      case "Home":
+      case "End": {
+        // APG gives Home/End to a menu precisely when the arrows do not wrap: 「If arrow
+        // key wrapping is not supported, moves focus to the first item in the current menu
+        // or menubar.」 Our in-menu walk clamps at the ends, so without these two keys a
+        // keyboard user at row 2 of the 17-row 文件 menu is 15 presses from the bottom.
+        e.preventDefault();
+        const rows = itemRows(m);
+        if (rows.length) setWantRow({ menu: m.id, row: e.key === "Home" ? rows[0]! : rows[rows.length - 1]! });
+        break;
+      }
+      case "ArrowRight":
+      case "ArrowLeft": {
+        e.preventDefault();
+        const next = (mi + (e.key === "ArrowRight" ? 1 : -1) + MENUS.length) % MENUS.length;
+        const nm = MENUS[next]!;
+        const rows = itemRows(nm);
+        setStopIdx(next);
+        setMenuOpen(nm.id);
+        // APG allows either "swap the open menu" or "swap and land inside it"; landing
+        // inside is what the six-heading strip needs, because ←/→ on a heading *without*
+        // an open menu only moves the heading — the user would otherwise have to press ↓
+        // again after every horizontal step.
+        if (rows.length) setWantRow({ menu: nm.id, row: rows[0]! });
+        break;
+      }
+      case "Escape":
+        e.preventDefault();
+        setMenuOpen(null);
+        setWantRow(null);
+        focusTitle(mi);
+        break;
+      case "Tab":
+        // APG: Tab leaves the menu/menubar and closes every open menu. Handing focus back
+        // to the heading before the default action runs is what makes "leave" mean
+        // *continue from the menubar* (the next stop is the tab strip) instead of
+        // restarting at the top of the document, which is what happens if the focused row
+        // simply unmounts.
+        setMenuOpen(null);
+        setWantRow(null);
+        focusTitle(mi);
+        break;
+    }
+  }
+
+  const active = openId;
   void tabCount; // re-render menus when tabs change so enabled() states refresh
 
   return (
-    <div className="menubar" ref={ref} role="menubar" data-testid="menubar">
-      {MENUS.map((m) => (
-        <div key={m.id} className="menubar__item-wrap" data-menu={m.id}>
+    <div className="menubar" ref={ref} role="menubar" aria-label={t("menu.bar")} data-testid="menubar">
+      {MENUS.map((m, mi) => (
+        <div key={m.id} className="menubar__item-wrap" role="none">
           <button
             role="menuitem"
+            id={titleId(m.id)}
+            // §5.4「MenuBar」第三格点名这两个属性。haspopup says a submenu exists even
+            // when it is closed (without it, a closed heading is indistinguishable from
+            // a plain command); expanded is the only thing that says which one is open.
+            // "menu" rather than "true" for the same reason as `preview-more` and
+            // `.mob-menu` — one spelling for every popup this app opens.
+            aria-haspopup="menu"
+            aria-expanded={active === m.id}
+            // Roving tabIndex: six headings were six Tab stops before the user reached
+            // the tab strip. One stop, held by the open menu or by `stopIdx`.
+            tabIndex={mi === (active ? MENUS.findIndex((x) => x.id === active) : stopIdx) ? 0 : -1}
             className={"menubar__item" + (active === m.id ? " menubar__item--open" : "")}
-            onClick={() => setMenuOpen(openId === m.id ? null : m.id)}
-            onMouseEnter={() => hoverId && setHoverId(m.id)}
+            onClick={() => {
+              setStopIdx(mi);
+              setMenuOpen(openId === m.id ? null : m.id);
+            }}
+            // Hover only follows an already-open menu — the desktop behaviour the
+            // original `hoverId &&` condition was trying (and failing) to express: that
+            // handler read a variable only ever set by itself, so it never ran and
+            // press-and-drag across the strip did nothing.
+            onMouseEnter={() => {
+              if (openId) {
+                setStopIdx(mi);
+                setMenuOpen(m.id);
+              }
+            }}
+            onKeyDown={(e) => onTitleKeyDown(e, mi)}
             data-testid={`menu-${m.id}`}
           >
             {t(m.labelKey)}
           </button>
           {active === m.id && (
-            <div className="menu" role="menu">
+            <div className="menu" role="menu" aria-labelledby={titleId(m.id)}>
               {m.items.map((it, i) =>
                 it.sep ? (
-                  <div key={i} className="menu__sep" />
+                  <div key={i} className="menu__sep" role="separator" />
                 ) : (
                   <button
                     key={i}
                     role="menuitem"
+                    id={rowId(m.id, i)}
                     className="menu__row"
-                    disabled={it.command ? !commands.isEnabled(it.command) : true}
+                    // aria-disabled, not the HTML attribute: an HTML-disabled button is
+                    // unfocusable, so the row the user most needs an explanation for would
+                    // be the one row the keyboard and screen reader skip (see `itemRows`).
+                    // `tabIndex={-1}` keeps the strip's own Tab stop intact — APG says Tab
+                    // leaves the menu rather than walking it, and the arrow keys own
+                    // movement inside.
+                    aria-disabled={it.command ? !commands.isEnabled(it.command) : true}
+                    tabIndex={-1}
+                    onKeyDown={(e) => onRowKeyDown(e, m, i)}
                     data-testid={it.command ? `menuitem-${it.command}` : undefined}
                     onClick={() => {
+                      // The row is focusable now, so "cannot be activated" is this guard's
+                      // job, not the browser's. `commands.run` re-checks `enabled()` and is
+                      // the real gate; dismissing the menu is what must not happen first.
+                      const cmd = it.command;
+                      if (!cmd || !commands.isEnabled(cmd)) return;
                       setMenuOpen(null);
-                      setHoverId(null);
-                      if (it.command) void runCommand(it.command);
+                      // §5.4「返回焦点」: this button is about to unmount, so without an
+                      // explicit hand-off the focus falls to <body> and the next Tab
+                      // restarts at the top of the document.
+                      focusTitle(mi);
+                      void runCommand(cmd);
                     }}
                   >
                     <span className="menu__label">
