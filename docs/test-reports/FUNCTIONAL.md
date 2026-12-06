@@ -514,7 +514,7 @@ CI run #2 的唯一实质失败。失败值是 `{chars: 0, words: 0, cjkDominant
 run #1 只有 ubuntu 的 `cargo test` 红、windows 绿，指向测试里的 Windows 路径字面量而非沙箱代码本身；
 run #2 两端同绿。结论：`is_under` / `authorize` 的实现从一开始就是平台中立的，错的只是断言的写法。
 
-### 13.5 读不到 CI 日志这件事本身
+### 13.5 失败细节的可得性边界（作业日志 403，annotations 可用）
 
 作业日志下载返回 403（`Must have admin rights to Repository`），`github.com` 主机在本机不可达而
 `api.github.com` 可达，因此本轮所有失败细节都来自 check-run 的 `annotations`。这条通道给得出文件、行号与
@@ -529,76 +529,3 @@ run #2 两端同绿。结论：`is_under` / `authorize` 的实现从一开始就
 4. B70 未能本地复现（13.3），若日后再次出现需重新判断是否为更深的挂载时序问题。
 5. 遗留项与上一轮相同：HKCU 下四个孤立裸 ProgID（`md|markdown|mdown|mkd`）无处置决定；`src/main.tsx` 的 `?mobile=1`
    调试开关保留与否未定；`shots/` 之外无视觉回归；`3,785,224 B` 安装包仍未登记 sha256。
-"""
-
-
-def patch(path, mutate):
-    raw = io.open(path, "rb").read().decode("utf-8")
-    assert not raw.startswith("﻿")
-    out = mutate(raw)
-    assert out.count("\r") == out.count("\n"), "CR/LF must stay balanced"
-    io.open(path, "wb").write(out.encode("utf-8"))
-    return out
-
-
-def mutate_design(raw):
-    assert raw.count("| 文档版本 | v1.0.30（2026-12-06） |") == 1
-    raw = raw.replace(
-        "| 文档版本 | v1.0.30（2026-12-06） |",
-        "| 文档版本 | v1.0.31（2026-12-06） |",
-    )
-    lines = raw.split("\r\n")
-    idx = [i for i, l in enumerate(lines) if re.match(r"^\| 2026-\d\d-\d\d \| v1\.0\.\d+ \|", l)]
-    last = idx[-1]
-    assert lines[last].startswith("| 2026-12-06 | v1.0.30 |")
-    assert "\r\n" not in ROW and "## " not in ROW
-    assert ROW.count(" files / ") == 1, "the row must state exactly one suite count"
-    lines.insert(last + 1, ROW)
-    return "\r\n".join(lines)
-
-
-def mutate_report(raw):
-    assert not raw.endswith("\r\n"), "expected the report to end with content"
-    return raw.rstrip("\r\n") + "\r\n\r\n" + SEC.rstrip("\n") + "\r\n"
-
-
-d = patch(DESIGN, mutate_design)
-r = patch(REPORT, mutate_report)
-
-# re-measure the invariants the contract enforces
-dl = d.split("\r\n")
-assert dl[-1] == "—— 文档完 ——" and not d.endswith("\n")
-rows = [l for l in dl if re.match(r"^\| 2026-\d\d-\d\d \| v1\.0\.\d+ \|", l)]
-assert len({re.match(r"^\S+ \| (v1\.0\.\d+) \|", x).group(1) for x in rows}) == len(rows)
-newest = rows[-1]
-claims = re.findall(r"\*\*(\d+) files / ([\d,]+) tests\*\*", newest)
-assert claims == [("121", "2,232")], claims
-hdr = re.search(r"^\| 文档版本 \| (v\d+\.\d+\.\d+)（(\d{4}-\d\d-\d\d)） \|$", d, re.M)
-assert hdr.group(1) == "v1.0.31" and hdr.group(2) == newest.split(" | ")[1], hdr.groups()
-heads = [l for l in dl if l.startswith("## ")]
-assert len(set(heads)) == len(heads)
-apx = [i for i, l in enumerate(dl) if l.startswith("## 附录")]
-assert min(apx) > max(i for i, l in enumerate(dl) if re.match(r"^\| 2026-", l))
-
-rl = r.split("\r\n")
-gates = [i for i, l in enumerate(rl) if re.match(r"^### \d+\.\d+.*门禁", l)]
-frm = gates[-1]
-to = next((i for i in range(frm + 1, len(rl)) if re.match(r"^#{2,3} ", rl[i])), len(rl))
-gc = re.findall(r"\*\*(\d+) files / ([\d,]+) tests\*\*", "\r\n".join(rl[frm:to]))
-assert gc == [("121", "2,232")], gc
-
-
-def blanks(t):
-    best = run = 0
-    for l in t.split("\r\n"):
-        run = run + 1 if l == "" else 0
-        best = max(best, run)
-    return best
-
-
-assert blanks(d) <= 2 and blanks(r) <= 2, (blanks(d), blanks(r))
-tens = [m.group(1) for m in (re.match(r"^### (10\.\d+)", l) for l in rl) if m]
-assert tens == [f"10.{i + 1}" for i in range(len(tens))]
-print("OK design CR/LF", d.count("\r"), "lines", len(dl), "| report CR/LF", r.count("\r"), "lines", len(rl))
-print("newest row:", newest[:60], "... claim", claims)
-print("gate claim:", gc)
