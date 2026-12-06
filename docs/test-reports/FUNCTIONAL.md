@@ -448,7 +448,7 @@ CI 把「Windows 过、Linux 挂」这个组合递过来时，第一反应是链
 - 被测代码：`is_under(root, p) = p == root || p.starts_with(root)`（`src/state.rs`）。这是 FR-file-02 沙箱授权的判定核。
 - 关键事实：**`Path` 的比较是按宿主机分隔符逐分量进行的**。Windows 下 `Path::new(r"C:\ws\notes")` 切成 **4** 个分量；Linux 下反斜杠不是分隔符，整串是 **1** 个分量。于是 `is_under(root, root.join("a.md"))` 在 Linux 上为 `false`，`assert!(..)` 当场失败；`authorize_follows_added_roots` 同一个成因。
 - 也就是说这两条断言在 Windows 上真正测的是「`C:\ws\notes` 会不会被切成 4 段」，与沙箱语义毫无关系 —— 它们**从来没测过自己以为在测的东西**，只是恰好在 Windows CI 上一直绿。
-- 取证方式：不靠 CI 日志（**下载 job 日志需要仓库 admin 权限**，匿名 `api.github.com` 返回 403，且本机不通 `github.com` 网页域，只有 `api.github.com` 可达）。改用**独立 `rustc` 最小复现**（只依赖 `std::path`，秒级编译）在两个宿主分别跑：Windows 打印 `components = 4 / is_under = true`，Linux 打印 `components = 1 / is_under = false`，同一份源码。这就把「平台差异发生在哪一行」钉死，而不是靠改代码碰运气。
+- 取证方式：不靠 CI 日志（**下载 job 日志需要仓库 admin 权限**，匿名 `api.github.com` 返回 403，且本机不通 `github.com` 网页域，只有 `api.github.com` 可达）。改用**独立 `rustc` 最小复现**（只依赖 `std::path`，秒级编译）在两个宿主分别跑：Windows 打印 `components = 4 / is_under = true`，Linux 打印 `components = 1 / is_under = false`，同一份源码。这就把「平台差异发生在哪一行」钉死，而不是靠改代码碰运气。（更正 v1.0.34：本行「本机不通 `github.com` 网页域」不成立，`git push` 与 Actions 页面均通，见 §16.4）
 - 修法：**只改测试字面量**，改用两平台都合法且同样能被切成多分量的 `/ws/notes` 形态，保留原本要测的拓扑（根自身 / 直接子项 / 深层子项 / 共享前缀的兄弟 `notesx` 必须拒 / 父目录必须拒）。`is_under`、`authorize`、`app_data_dir` 等**产品代码一行未动**，Windows `cargo test` 仍 45 passed 不变。
 - 顺手登记两条**故意不动**的判断：`normalize_event_path_matches_bridge_shape` 也含 `\\?\D:\...` 字面量，但它断言的是显式的字符串替换（`strip_prefix` + `replace`），两平台结果相同；`argv_filter_keeps_only_absolute_existing_files` 里的 `"C:\Program Files\mditor.exe"` 语义只是「argv[0] 这类噪声应当被滤掉」，在 Linux 上同样会被滤掉。两者均两平台通过，改它们只会制造无依据的churn。
 
@@ -556,6 +556,8 @@ expected/received 差分——B70 的定位（`p1-doc-length-dom.test.tsx:62` �
 上一轮之所以记成「读不到」，是把 `check-runs/<id>/output.annotations`（确实为空）当成了这个端点。
 仍然拿不到的只有完整 stdout：`actions/jobs/<id>/logs` 匿名访问返回 403，且本机不可达 `github.com`。
 
+> 更正（v1.0.34）：「本机不可达 `github.com`」不成立——`git push`（HTTPS）与 `github.com` 的 Actions 页面都通，只有匿名读 API 有 60 次/小时的限额。详见 §16.4。
+
 ### 14.4 更正二：perf 的失败是可复现的主机争用，不是抖动
 
 同一断言 `tests/m4-bench.test.ts:195`（`expect(ms).toBeLessThan(300)`）五跑对照：
@@ -649,3 +651,68 @@ CI 侧这一项今后**每次都会红**，`continue-on-error` 只是让它不�
 3. B70 仍未本地复现；本轮无新证据，也无新失败。
 4. 遗留项与前轮相同：HKCU 下四个孤立裸 ProgID（`md|markdown|mdown|mkd`）无处置决定；`src/main.tsx` 的
    `?mobile=1` 调试开关保留与否未定；无视觉回归 harness；`3,785,224 B` 安装包仍未登记 sha256。
+## 16. 追加轮（v1.0.34）：`release.yml` 首次真实运行，Windows 端在 MSI 打包上失败
+
+### 16.1 本轮改了什么
+
+1. `src-tauri/tauri.conf.json`（唯一的产品配置改动，两处）：
+   `bundle.fileAssociations[0].description` 由 `Markdown 文档` 改为 `Markdown document`；
+   `bundle.windows` 新增 `wix.language = ["en-US", "zh-CN"]`。
+2. `.github/workflows/release.yml` **未改一行**：它的 windows 矩阵本来就是 `bundles: nsis msi`、
+   产物 glob 是 `bundle/msi/*.msi`（两个 MSI 都能匹配），发布步骤用 `files: dist/**`，无需调整。
+3. 触发方式：按用户决定**移动** `v0.1.0` 标签到本轮修复提交后重跑（旧的 v0.1.0 从未成功发布，release 页 404、零下载记录）。
+4. `README.md` / `README.zh-CN.md`（双语同步更正）：删掉「下面这条 Release 工作流还从未运行过」与
+   「`.msi` 未测」两处断言——它们被 `run #1`（linux/macos 已构建成功）与本轮本机 MSI 实测推翻。
+   改为「每个桌面产物都至少被一次真实构建产出过，但只有三端矩阵作业全部成功才会出现 GitHub Release」，
+   Windows 行同时标注 `.msi` 要求 `fileAssociations.description` 是纯 ASCII（WiX codepage 1252）。
+
+### 16.2 门禁（本轮末次实测，非引用上一轮）
+
+本机（Windows，与 CI 同一条步骤 `npx tauri build --bundles nsis msi`）退出码 0，产出三个产物：
+`MDitor_0.1.0_x64-setup.exe` 3.61 MiB、`MDitor_0.1.0_x64_en-US.msi` 4.55 MiB、`MDitor_0.1.0_x64_zh-CN.msi` 4.55 MiB。
+其余门禁：`tsc` 退出 0、`eslint src --max-warnings 0` 退出 0、单元测试 **121 files / 2,232 tests**、结构契约 11/11。
+上一轮 CI（`run #1` = `47666551183`，tag `v0.1.0` @ `e587a12`）：`linux-x86_64` success、
+`macos-universal` success、`windows-x64` **failure**（步骤 `Build bundles`），`publish release` 因 `needs: build` 被 skipped。
+
+### 16.3 MSI 失败的根因，以及被否掉的第三种修法
+
+WiX 链接器报 `LGHT0311`：`main.wxs` 第 111/116/121/126 行提供了代码页 1252 里不存在的字符。
+那四行是四个 `ProgId`（`md`/`markdown`/`mdown`/`mkd`）的 `Description="Markdown 文档"`——中文来自
+`tauri.conf.json` 的 `fileAssociations[].description`。`tauri build` 生成的 `<Product>` 用
+`Language="!(loc.TauriLanguage)"`、`Package/@SummaryCodepage="!(loc.TauriCodepage)"`，
+而 `TauriCodepage` 取自所选语言包；默认只构建 `en-US`，代码页即 1252，故中文描述无法编码。
+NSIS 不受影响（它不做代码页约束），这解释了「NSIS 一直好、MSI 从没成功过」。
+
+三个候选里实测通过两个、否掉一个：
+
+| 候选 | 做法 | 实测 |
+|---|---|---|
+| A | `wix.language = "zh-CN"`，描述保留中文 | 退出 0，产出 `_x64_zh-CN.msi`；但 MSI 只有中文一个版本 |
+| B（采纳） | 描述改 ASCII + `wix.language = ["en-US","zh-CN"]` | 退出 0，两个 MSI 都产出 |
+| C | 描述保留中文 + `wix.language = ["en-US","zh-CN"]` | **仍失败**：`en-US` 那一趟照样撞 LGHT0311 |
+
+C 的失败是关键信息：多语言是「逐语言各构建一遍」，只要**任一趟**是 en-US，中文描述就仍然进 1252 代码页。
+所以「加中文语言」并不自动解决，必须在「改 ASCII」与「只出非 1252 语言」之间二选一。
+采纳 B 的理由：MSI 是双语分发渠道，保留 en-US 有意义；代价是右键「打开方式」里的类型说明变成英文，
+而应用自身默认语言是中文（`src/app/settings.ts` 的 `DEFAULT_SETTINGS.language = "zh"`），二者不一致。
+`tauri.conf.json` 被 `tests/m4-config-contract.test.ts` 等 JSON 解析式契约导入，改后全量套件仍 121/2232 通过。
+
+### 16.4 更正三：本机其实可达 `github.com`
+
+§12 取证段与 §14.3 都写了「本机不通/不可达 `github.com` 网页域」。不成立：本轮 `git push`（HTTPS）成功推送了
+`v0.1.0` 标签，`https://github.com/keiskeies/mditor/actions` 返回 200。仍然成立的两条是：
+匿名 `GET actions/jobs/<id>/logs` 返回 403（`Must have admin rights to Repository`），以及匿名 REST 有
+**60 次/小时**限额——本轮就是因为反复轮询把额度打空，才需要等重置。
+结论修正为：完整 stdout 依旧拿不到，但原因只有权限与限额，与「域名不可达」无关；
+监控 CI 时应优先用 `check-runs/<job-id>/annotations`（一次调用即得断言原文），把额度留给真正的失败定位。
+
+### 16.5 未收口（如实列出，不得视为已完成）
+
+1. v0.1.0 的 release 页在本轮写入时**仍未存在**：修复后需移动标签重跑，产物是否真的挂上 release 待重跑结果，
+   本轮只证明了本机能产出三个 Windows 产物、以及 CI 曾成功产出 linux/macos 两个工作流产物。
+2. 已产出的 `mditor-linux-x86_64`（94,435,882 B）与 `mditor-macos-universal`（18,695,089 B）只是**工作流产物**
+   （保留到 2027-01-05），不是 release 附件；`release` 作业从未成功执行过。
+3. 移动标签等于重写一个已推送的标签引用，属不可逆的共享状态操作，已获用户确认；旧提交 `e587a12` 上的失败运行仍保留在 Actions 历史里。
+4. `perf` 作业处置仍待裁决（§15.3 四条候选）；B70 仍未本地复现。
+5. 遗留项与前轮相同：HKCU 下四个孤立裸 ProgID（`md|markdown|mdown|mkd`）无处置决定；`src/main.tsx` 的
+   `?mobile=1` 调试开关保留与否未定；无视觉回归 harness；安装包仍未登记 sha256。

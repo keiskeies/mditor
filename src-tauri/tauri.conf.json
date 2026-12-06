@@ -54,7 +54,7 @@
       {
         "ext": ["md", "markdown", "mdown", "mkd"],
         "name": "MDitor.markdown",
-        "description": "Markdown 文档",
+        "description": "Markdown document",
         "mimeType": "text/markdown",
         "role": "Editor"
       }
@@ -62,6 +62,9 @@
     "windows": {
       "nsis": {
         "startMenuFolder": "MDitor"
+      },
+      "wix": {
+        "language": ["en-US", "zh-CN"]
       }
     },
     "macOS": {
