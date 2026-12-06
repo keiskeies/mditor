@@ -107,9 +107,12 @@ buffer，三种渲染，随时切换，光标 / 选区 / 撤销栈一个都不�
 桌面三端已完整接入 CI。Android / iOS 有脚手架和文档化的构建步骤，但不在流水线里；
 HarmonyOS Next 有 ArkTS 壳工程与桥接适配器，仅由契约测试验证。
 
+下面这条 Release 工作流还从未运行过，所以三行桌面产物描述的是它被配置成能产出什么——
+只有 Windows 安装包在本机真正构建并安装过。
+
 | 平台 | 产物 | 状态 |
 |---|---|---|
-| Windows 10/11 x64 | NSIS 安装包（`.exe`）、WiX（`.msi`） | CI，且配置已在本机冒烟验证 |
+| Windows 10/11 x64 | NSIS 安装包（`.exe`）、WiX（`.msi`） | CI；NSIS 已在本机构建并安装，`.msi` 未测 |
 | macOS 12+（arm64 + x86_64） | universal `.dmg` 与 `.app` | CI；**未签名、未公证**，Gatekeeper 会拦 |
 | Linux | `.AppImage`、`.deb`、`.rpm` | CI（`ubuntu-22.04`，glibc 兼容基线） |
 | Android 8+ | `.apk` | 脚手架在 `src-tauri/android`，见 `platform/android/README.md` |
