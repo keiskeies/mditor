@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "MDitor - a Sublime-style Markdown file tool for desktop & mobile"
 authors = ["MDitor"]
 license = "MIT"
-repository = "https://example.local/mditor"
+repository = "https://github.com/keiskeies/mditor"
 edition = "2021"
 # rust-version tracks the upstream floor of the tauri 2.12 line: tauri 2.12.5 and
 # tauri-runtime 2.12.2 both declare rust-version = "1.90", so the previous 1.80

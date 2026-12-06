@@ -39,7 +39,7 @@
     "copyright": "MIT",
     "license": "MIT",
     "licenseFile": "../LICENSE",
-    "homepage": "https://github.com/keiskeies/moditor",
+    "homepage": "https://github.com/keiskeies/mditor",
     "publisher": "MDitor",
     "shortDescription": "Sublime-style Markdown editor",
     "longDescription": "MDitor: a lightweight Sublime-Text-style Markdown file tool with source / split / live-preview editing modes.",
