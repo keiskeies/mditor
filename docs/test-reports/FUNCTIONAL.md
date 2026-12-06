@@ -716,3 +716,74 @@ C 的失败是关键信息：多语言是「逐语言各构建一遍」，只要
 4. `perf` 作业处置仍待裁决（§15.3 四条候选）；B70 仍未本地复现。
 5. 遗留项与前轮相同：HKCU 下四个孤立裸 ProgID（`md|markdown|mdown|mkd`）无处置决定；`src/main.tsx` 的
    `?mobile=1` 调试开关保留与否未定；无视觉回归 harness；安装包仍未登记 sha256。
+## 17. 追加轮（v1.0.35）：v0.1.0 真实发布成功，以及「perf 每次必红」的证伪
+
+### 17.1 本轮改了什么
+
+1. `src-tauri/tauri.conf.json` 与双语 README 的改动在 `75a678b`（v1.0.34 轮，见 §16），本轮**未再改产品代码**；
+   本轮动作是把标签 `v0.1.0` 从 `e587a12` 移到 `75a678b`（删本地+删远端+重新附注+推送）以重跑 `release.yml`。
+2. `release.yml`、`ci.yml` 依旧**未改一行**；§14.4/§15.3 悬置的 `perf` 口径也未擅自处置。
+3. `README.md` / `README.zh-CN.md` 再次同步更正（v1.0.34 刚写下的两句随即被本轮结果过期）：
+   「macOS 与 Linux 在 GitHub runner 上、Windows 在本机」改为「都至少由 CI 构建成功过一次并已挂在 v0.1.0 release」，
+   Windows 行的「已在本机构建并安装」改为「CI + 本机安装」——CI 产出的三端产物现在是事实来源，本机只是补充验证。
+
+### 17.2 门禁（本轮末次实测，非引用上一轮）
+
+本机（`75a678b`）：`tsc` 退出 0、`eslint src --max-warnings 0` 退出 0、单元测试 **121 files / 2,232 tests**、结构契约 11/11。
+同一提交的 CI（run `47670199411`）：`frontend`、`rust (ubuntu-latest)`、`rust (windows-latest)` 全部 success，
+`perf` 失败但 `continue-on-error` 使 run 结论为 success。
+
+发布结果（run `47670209495` @ `75a678b`，tag `v0.1.0`）：四个作业——`windows-x64`、`macos-universal`、
+`linux-x86_64`、`publish release`——全部 **success**，release 页 https://github.com/keiskeies/mditor/releases/tag/v0.1.0
+带 8 个附件：
+
+| 附件 | 字节 |
+|---|---|
+| `MDitor_0.1.0_x64-setup.exe` | 3,781,143 |
+| `MDitor_0.1.0_x64_en-US.msi` | 4,747,264 |
+| `MDitor_0.1.0_x64_zh-CN.msi` | 4,747,264 |
+| `MDitor_0.1.0_universal.dmg` | 9,435,001 |
+| `MDitor.app.zip` | 9,316,761 |
+| `MDitor_0.1.0_amd64.AppImage` | 83,925,496 |
+| `MDitor_0.1.0_amd64.deb` | 5,618,222 |
+| `MDitor-0.1.0-1.x86_64.rpm` | 5,623,497 |
+
+这收口了 §16.5 的第 1、2 项：release 页不再 404，`mditor-linux-x86_64` / `mditor-macos-universal`
+也不再只是工作流产物。§16.5 第 3 项（移动标签属不可逆共享操作、已获用户确认）已执行完毕。
+
+### 17.3 更正四：`perf` 并非「每次都会红」
+
+§14.4 结论段写「CI 侧这一项今后**每次都会红**」。被两次通过证伪：`2fcf7ea`（run #1）与
+`e587a12`（run #8）都通过。把 `ci.yml` 触发过的 9 次运行逐个查 `perf` 作业结论后，完整样本是——
+跑到该步骤的 7 次里 **5 败 2 胜**：
+
+| 提交 | `perf` 结论 | 实测 |
+|---|---|---|
+| `2fcf7ea` | success | 取不到 |
+| `96e75eb` | failure | 447.9ms |
+| `9f3693f` | failure | 477.4ms |
+| `8640e48` | failure | 439.7ms |
+| `6bd803b` | failure | 341.1ms |
+| `e587a12` | success | 取不到 |
+| `75a678b` | failure | **530.18ms** |
+
+（另两次 `66fcf03`、`fc095df` 被 `cancel-in-progress` 取消，无数据点。）
+
+两点必须纠正：其一，「每次必红」不成立，胜率 2/7；其二，失败值带宽从上一轮的 341–477ms 扩到
+**341–530ms**（按 §14.4 用的本机 163.2ms 折算即 2.09–3.25×），`75a678b` 的 530.18ms 是迄今最差样本——
+所以 §15.3「不能引用稳定的 CI 期望值」这条判断被加强而不是削弱。
+仍然成立的只有方向性结论：同一断言 `tests/m4-bench.test.ts:195`（`expect(ms).toBeLessThan(300)`）
+**从未**在 CI 上被满足过，而同一台本机 solo 测到 135.3/163.2ms，所以这是 CI 主机环境与该预算口径不匹配，
+不是产品性能回归（本机 m4 13/13、m5 4/4）。
+取数限制照旧：通过的那两次没有 annotation（断言只在失败时产出），完整 stdout 匿名 403，
+因此胜率可靠、通过时的具体毫秒数不可得。裁决仍属用户，候选口径不变（§15.3 四条）。
+
+### 17.4 未收口（如实列出，不得视为已完成）
+
+1. `perf` 的 300ms 预算如何处置仍未决；本轮新增的 530.18ms 与第 2 次通过都只让「维持现状」更难看，
+   不构成任何一条候选口径的依据。
+2. 8 个 release 附件**仍未登记 sha256**，本轮只有 API 返回的字节数；发布物是否可复现（同提交重跑字节一致）未验证。
+3. 安装包只在 v1.0.30 轮做过本机安装验证；CI 产出的 `MDitor_0.1.0_x64-setup.exe`/双语 MSI 尚未在本机安装过，
+   右键「打开方式」类型名变英文这一 B 方案代价在 CI 产物上的实际效果未观察。
+4. 遗留项与前轮相同：HKCU 下四个孤立裸 ProgID（`md|markdown|mdown|mkd`）无处置决定；`src/main.tsx` 的
+   `?mobile=1` 调试开关保留与否未定；无视觉回归 harness；B70 仍未本地复现。

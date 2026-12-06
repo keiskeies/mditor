@@ -107,13 +107,13 @@ buffer，三种渲染，随时切换，光标 / 选区 / 撤销栈一个都不�
 桌面三端已完整接入 CI。Android / iOS 有脚手架和文档化的构建步骤，但不在流水线里；
 HarmonyOS Next 有 ArkTS 壳工程与桥接适配器，仅由契约测试验证。
 
-下面每一行桌面产物都至少被一次真实构建产出过——macOS 与 Linux 在 GitHub runner 上，
-Windows 在本机——但只有三端矩阵作业全部成功才会出现 GitHub Release，因为发布作业
-`needs` 它们。没有任何签名，所以两个安装包和 `.dmg` 在发布者身份层面都未经验证。
+下面每一行桌面产物都至少由 CI 构建成功过一次，并已挂在
+[release v0.1.0](https://github.com/keiskeies/mditor/releases/tag/v0.1.0) 上。
+没有任何签名，所以安装包与 `.dmg` 在发布者身份层面都未经验证。
 
 | 平台 | 产物 | 状态 |
 |---|---|---|
-| Windows 10/11 x64 | NSIS 安装包（`.exe`）、WiX（`.msi`，en-US + zh-CN） | 已在本机构建并安装；`.msi` 要求 `fileAssociations.description` 是纯 ASCII（WiX codepage 1252） |
+| Windows 10/11 x64 | NSIS 安装包（`.exe`）、WiX（`.msi`，en-US + zh-CN） | CI + 本机安装；`.msi` 要求 `fileAssociations.description` 是纯 ASCII（WiX codepage 1252） |
 | macOS 12+（arm64 + x86_64） | universal `.dmg` 与 `.app` | CI；**未签名、未公证**，Gatekeeper 会拦 |
 | Linux | `.AppImage`、`.deb`、`.rpm` | CI（`ubuntu-22.04`，glibc 兼容基线） |
 | Android 8+ | `.apk` | 脚手架在 `src-tauri/android`，见 `platform/android/README.md` |

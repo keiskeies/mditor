@@ -114,15 +114,14 @@ Desktop is fully wired for CI. Android and iOS have scaffolding and documented
 build steps but are not built by the pipeline; HarmonyOS Next has an ArkTS shell
 and a bridge adapter, verified by contract tests only.
 
-Every desktop artefact below has been produced by a real build at least once —
-macOS and Linux on GitHub runners, Windows locally — but a GitHub Release only
-appears when all three matrix jobs succeed, because the publish job `needs` them.
+Every desktop artefact below has been built by CI at least once and is attached to
+[the v0.1.0 release](https://github.com/keiskeies/mditor/releases/tag/v0.1.0).
 Nothing is code-signed, so both installers and the `.dmg` are unverified
 publisher-wise.
 
 | Platform | Artefacts | Status |
 |---|---|---|
-| Windows 10/11 x64 | NSIS installer (`.exe`), WiX (`.msi`, en-US + zh-CN) | built locally and installed; the `.msi` needs an ASCII `fileAssociations.description` (WiX codepage 1252) |
+| Windows 10/11 x64 | NSIS installer (`.exe`), WiX (`.msi`, en-US + zh-CN) | CI + installed locally; the `.msi` needs an ASCII `fileAssociations.description` (WiX codepage 1252) |
 | macOS 12+ (arm64 + x86_64) | universal `.dmg` and `.app` | CI; **unsigned and un-notarised**, Gatekeeper will warn |
 | Linux | `.AppImage`, `.deb`, `.rpm` | CI (`ubuntu-22.04`, glibc-compatible baseline) |
 | Android 8+ | `.apk` | scaffolded under `src-tauri/android`, see `platform/android/README.md` |
