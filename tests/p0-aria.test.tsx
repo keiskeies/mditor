@@ -286,9 +286,19 @@ describe("icon-only and segmented controls carry a name and a state", () => {
 
   it("the tab close button keeps its per-tab name (F-11 row 「标签关闭按钮」)", async () => {
     await mountWithDoc();
-    const closes = screen.getAllByRole("button", { name: t("cmd.closeTab") });
+    // §5.4「TabItem」 upgrades the name to 「关闭 {文件名}」: with several tabs open, a
+    // row of identical「关闭标签」buttons tells a screen reader nothing about which
+    // document is about to close. The generic key stays for the command palette and
+    // the context menu, where the command *is* the whole point.
+    const name = t("mob.closeTabNamed", { name: "alpha.md" });
+    const closes = screen.getAllByRole("button", { name });
     expect(closes.length).toBe(1);
     expect(closes[0]!.className).toContain("tab__close");
+    // no tab close button may still wear the file-name-free label
+    const stale = screen
+      .queryAllByRole("button", { name: t("cmd.closeTab") })
+      .filter((b) => b.className.includes("tab__close"));
+    expect(stale).toEqual([]);
   });
 });
 

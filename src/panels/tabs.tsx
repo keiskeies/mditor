@@ -16,6 +16,12 @@ import { t } from "../i18n/index.js";
  * app's window-level drop handler classifies a drop by its types, and a text
  * payload would make a tab drag look like an editor content drag. Reordering goes
  * through `useTabs.reorder`, the reducer the P0 half of FR-tab-01 already tests.
+ *
+ * §5.4「TabItem」adds the keyboard contract to the same widget: `role=tab` plus
+ * 方向键, a close button named 「关闭 {文件名}」, and the overflow row whose 90/200 px
+ * bounds the strip scrolls inside. `onTabKeyDown` below is the roving group
+ * (selection and focus move together, as in settings.tsx), and the effect above it
+ * keeps the active tab inside that scroll window however it was activated.
  */
 export function TabBar() {
   const tabs = useTabs((s) => s.tabs);
@@ -36,6 +42,74 @@ export function TabBar() {
   // leave the tab order untouched.
   const dragRef = useRef<string | null>(null);
   const [overIdx, setOverIdx] = useState(-1);
+
+  // §5.4「TabItem overflow」: per-tab min 90 / max 200 px means the strip scrolls
+  // horizontally, so a tab can be active and off-screen at the same time. Every
+  // path that changes the active tab lands here — arrow key, click, middle-click
+  // and the close fallback — which is why this is an effect on `activeId` rather
+  // than a call inside the key handler. `nearest` keeps a fully-visible tab from
+  // jumping to an edge.
+  useEffect(() => {
+    if (!activeId) return;
+    document.getElementById(`tab-btn-${activeId}`)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [activeId, tabs]);
+
+  /** §5.4「TabItem 键盘方向键」on a roving tablist: the arrows move *selection*,
+   * and selection and focus stay together (settings.tsx's `settings__tabs` is the
+   * in-repo precedent for the whole pattern).
+   *
+   * The handler sits on the tab element, not on the strip, for one concrete reason:
+   * the strip also contains `.tabbar__new`, which is a button rather than a tab, so
+   * a strip-level handler would have to work out which element the key came from —
+   * whereas here "the focused tab" is literal, and `idx` is that tab's index.
+   *
+   * Delete closes the focused tab. The key is collision-checked, not assumed:
+   * `src/app/keymap.ts` binds no Delete chord and 《00》附录 A's frozen table has no
+   * entry for it, and 裁决 41 only restricts new *accelerators* for global commands
+   * — this is a widget-scoped key on the focused tab, the same shape as the tree's
+   * Delete-to-remove. It routes through the guarded `closeTab`, so FR-file-08's
+   * 保存/不保存/取消 prompt cannot be bypassed by the keyboard. */
+  function onTabKeyDown(e: React.KeyboardEvent<HTMLDivElement>, idx: number) {
+    if (ctx) return; // the context menu owns the keys while it is open
+    const self = tabs[idx];
+    if (!self) return;
+    const go = (next: number) => {
+      const target = tabs[(next + tabs.length) % tabs.length]!;
+      setActive(target.id);
+      // focus follows the selection: this is a roving group, so the key that moved
+      // the selection has to move the caret too, or the next press would arrive
+      // still on the old tab (or on nothing, once the old tab is gone).
+      document.getElementById(`tab-btn-${target.id}`)?.focus();
+    };
+    switch (e.key) {
+      case "ArrowRight":
+        e.preventDefault();
+        go(idx + 1);
+        break;
+      case "ArrowLeft":
+        e.preventDefault();
+        go(idx - 1);
+        break;
+      case "Home":
+        e.preventDefault();
+        go(0);
+        break;
+      case "End":
+        e.preventDefault();
+        go(tabs.length - 1);
+        break;
+      case "Delete": {
+        e.preventDefault();
+        void closeTab(self.id).then(() => {
+          // The close reducer already chose the survivor; follow it. On a 取消 answer
+          // (or a failed save) `activeId` is unchanged, so focus returns to the tab
+          // the user was standing on.
+          document.getElementById(`tab-btn-${useTabs.getState().activeId ?? self.id}`)?.focus();
+        });
+        break;
+      }
+    }
+  }
 
   // same dismissal contract as the tree context menu: Escape or a click
   // anywhere outside closes it (the menu must never trap the user)
@@ -81,7 +155,16 @@ export function TabBar() {
           <div
             key={tab.id}
             role="tab"
+            id={`tab-btn-${tab.id}`}
             aria-selected={tab.id === activeId}
+            // §5.4「TabItem 键盘方向键」roving tabIndex: the whole strip is one tab
+            // stop, occupied by the selected tab (settings.tsx idiom). Without the
+            // `-1`, Tab would step through every open document before reaching the
+            // editor; without the `0`, a roving group has no way in at all.
+            tabIndex={tab.id === activeId ? 0 : -1}
+            // The name is truncated by max-width, so the hover text carries the full
+            // name plus the path — the same information the status bar path shows.
+            title={tab.path ? `${tab.name} — ${tab.path}` : tab.name}
             className={
               "tab" +
               (tab.id === activeId ? " tab--active" : "") +
@@ -118,6 +201,7 @@ export function TabBar() {
               setOverIdx(-1);
             }}
             onClick={() => setActive(tab.id)}
+            onKeyDown={(e) => onTabKeyDown(e, idx)}
             onContextMenu={(e) => {
               e.preventDefault();
               setCtx({ x: e.clientX, y: e.clientY, id: tab.id });
@@ -134,10 +218,14 @@ export function TabBar() {
             <span className="tab__name">{tab.name}</span>
             <button
               className="tab__close"
-              aria-label={t("cmd.closeTab")}
+              // §5.4「TabItem」关闭按钮名称「关闭 {文件名}」: tabbing through six
+              // identical「关闭标签页」buttons, a screen reader cannot tell which
+              // document is about to close. Same key the mobile sheet already uses
+              // for the same row, so the two surfaces cannot drift in wording.
+              aria-label={t("mob.closeTabNamed", { name: tab.name })}
               // F-21 / §5.4 「图标按钮 aria-label+tooltip」: the button is icon-only, so
               // the hover text has to carry the same name a screen reader gets.
-              title={t("cmd.closeTab")}
+              title={t("mob.closeTabNamed", { name: tab.name })}
               onClick={(e) => {
                 e.stopPropagation();
                 void closeTab(tab.id);

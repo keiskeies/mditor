@@ -146,6 +146,15 @@
    background wash, because the active tab already owns the only accent fill in
    this strip and a second one would read as "which tab is active". */
 .tab--droptarget { box-shadow: inset 2px 0 0 var(--accent); }
+/* §5.7 SC 2.4.7 for the now-keyboard-navigable tab strip. Offset is negative
+   because the global ring would be invisible here: `.tabbar__strip` is
+   `overflow-y: hidden` and the tabs are `align-items: stretch` inside a
+   `--tab-h`-tall bar, so a ring at offset 2px falls outside every tab's box and
+   is clipped on all four sides. Same reason as `.breadcrumb__crumb` and
+   `.statusbar__cell--btn` — three widgets in three different bars, all clipped
+   the same way. The ring is only restated as an offset; colour and width stay
+   the global declaration's. */
+.tab:focus-visible { outline-offset: -2px; }
 .tab__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .tab__dot {
   width: 7px;
