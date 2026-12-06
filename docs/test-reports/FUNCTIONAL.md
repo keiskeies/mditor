@@ -480,3 +480,125 @@ CI 把「Windows 过、Linux 挂」这个组合递过来时，第一反应是链
 - **HKCU 四条裸 ProgID 孤儿**：`HKCU\Software\Classes\md|markdown|mdown|mkd` 仍在，`shell\open\command` 指向 `mditor.exe "%1"`；换成 `MDitor.markdown` 后新卸载器只删后者，裸键无人清理（要么手工删，要么安装器加 purge，未决）。
 - **本轮产物的取证不完整**：打包元数据/图标改动后跑过 `npm run build:exe`（exit 0，`MDitor_0.1.0_x64-setup.exe` **3,785,224 B**），但**未登记 sha256**，也没有在这份产物上重做真机冒烟；§10.6/§11 的哈希仍只各自描述那一份产物。
 - **视觉回归 / 真人计时两项**沿用 §11.4 的未收口状态，本轮未触碰。
+
+## 13. 追加轮（v1.0.31）：CI 两跑的收口（B68 复验 + B70 负载相关伪报）
+
+### 13.1 本轮改了什么
+
+1. `tests/p1-doc-length-dom.test.tsx` 首个用例的断言顺序：`expect(useEditorInfo.getState().length)` 从
+   `await expectCell(...)` 之前挪到之后。断言的期望值、文案、`not.toContain` 检查一字未改。
+2. 未改任何产品代码，未改任何 Rust 代码，未改 CI 配置。B68 的修复在上一轮已提交，本轮只是记录它在 CI 上复验通过。
+
+### 13.2 门禁（本轮末次实测，非引用上一轮）
+
+- `npm run typecheck` 退出 0；`npm run lint`（`--max-warnings 0`）退出 0。
+- `npm run test:unit`：**121 files / 2,232 tests** 全绿（计数与上一轮相同——本轮只调换了一条断言的位置）。
+- `npm run test:perf`：m5 **4/4**、m4 **13/13**。keystroke P50=8.00ms / P95=13.77ms / max=34.30ms，
+  full-dispatch P95=5.56ms；`single 18400-char block renderDoc` 163.2ms（预算 300ms）。
+- `cargo test`：由 CI 复验，`rust (cargo test · ubuntu-latest)` 与 `rust (cargo test · windows-latest)` 均 completed/success。
+- 文档结构契约 11/11（本轮改的就是这两个被契约看着的文件）。
+
+### 13.3 收口（B70）：一处只在负载下成立的同步断言
+
+CI run #2 的唯一实质失败。失败值是 `{chars: 0, words: 0, cjkDominant: false}`——正是同文件 `beforeEach` 里
+`useEditorInfo.setState({...})` 写入的重置值，说明读取发生在测量落盘之前，而不是文档没打开：同轮里另外两个打开同一份
+1620 字文档的用例（`expectCell` 打头）都通过了，只有这一条同步读取失败。链路是
+`openFile` → `findByTestId("editor-input")`（该 div 在 `EditorArea.tsx:357` 无条件渲染，出现即存在）→
+挂载 effect（`EditorArea.tsx:117-145`，键为 `[tabId, ready]`，`ready` 由读取结果的 `setReady((x) => x + 1)` 推进）→
+`setLength(measureDoc(text))`。同一时刻 CI 的 perf 跑把 300ms 预算量成 447.9ms，runner 明显处于压力下，这正是把一帧
+的差距放大成可见失败的条件。本地连续三次加压重跑旧顺序未能复现，因此这是一条「解释与证据一致、但复现未成功」的记录，
+不是已证实的确定性竞态；修复选择的是让测试等待它本就依赖的异步边界，而不是给它加超时。
+
+### 13.4 一条旧结论的复验：B68 确实修好了
+
+run #1 只有 ubuntu 的 `cargo test` 红、windows 绿，指向测试里的 Windows 路径字面量而非沙箱代码本身；
+run #2 两端同绿。结论：`is_under` / `authorize` 的实现从一开始就是平台中立的，错的只是断言的写法。
+
+### 13.5 读不到 CI 日志这件事本身
+
+作业日志下载返回 403（`Must have admin rights to Repository`），`github.com` 主机在本机不可达而
+`api.github.com` 可达，因此本轮所有失败细节都来自 check-run 的 `annotations`。这条通道给得出文件、行号与
+断言差分（13.3 的定位完全依赖它），但给不出完整 stdout——perf 具体超预算的是哪一项是靠断言位置反推的，
+不是从日志读到的。
+
+### 13.6 未收口（如实列出，不得视为已完成）
+
+1. `release.yml` 仍从未真实运行：仓库无任何 `v*` tag，`workflow_dispatch` 亦未手动触发。13.1 之外对它的核对全部是静态的。
+2. macOS universal（`--target universal-apple-darwin` + 两个 leaf target）与 Linux 的 appimage/deb/rpm 产物路径均未经执行验证。
+3. perf 在共享 runner 上的抖动未做任何处理（有意为之：它是非门禁项，预算按闲置机器标定）。
+4. B70 未能本地复现（13.3），若日后再次出现需重新判断是否为更深的挂载时序问题。
+5. 遗留项与上一轮相同：HKCU 下四个孤立裸 ProgID（`md|markdown|mdown|mkd`）无处置决定；`src/main.tsx` 的 `?mobile=1`
+   调试开关保留与否未定；`shots/` 之外无视觉回归；`3,785,224 B` 安装包仍未登记 sha256。
+"""
+
+
+def patch(path, mutate):
+    raw = io.open(path, "rb").read().decode("utf-8")
+    assert not raw.startswith("﻿")
+    out = mutate(raw)
+    assert out.count("\r") == out.count("\n"), "CR/LF must stay balanced"
+    io.open(path, "wb").write(out.encode("utf-8"))
+    return out
+
+
+def mutate_design(raw):
+    assert raw.count("| 文档版本 | v1.0.30（2026-12-06） |") == 1
+    raw = raw.replace(
+        "| 文档版本 | v1.0.30（2026-12-06） |",
+        "| 文档版本 | v1.0.31（2026-12-06） |",
+    )
+    lines = raw.split("\r\n")
+    idx = [i for i, l in enumerate(lines) if re.match(r"^\| 2026-\d\d-\d\d \| v1\.0\.\d+ \|", l)]
+    last = idx[-1]
+    assert lines[last].startswith("| 2026-12-06 | v1.0.30 |")
+    assert "\r\n" not in ROW and "## " not in ROW
+    assert ROW.count(" files / ") == 1, "the row must state exactly one suite count"
+    lines.insert(last + 1, ROW)
+    return "\r\n".join(lines)
+
+
+def mutate_report(raw):
+    assert not raw.endswith("\r\n"), "expected the report to end with content"
+    return raw.rstrip("\r\n") + "\r\n\r\n" + SEC.rstrip("\n") + "\r\n"
+
+
+d = patch(DESIGN, mutate_design)
+r = patch(REPORT, mutate_report)
+
+# re-measure the invariants the contract enforces
+dl = d.split("\r\n")
+assert dl[-1] == "—— 文档完 ——" and not d.endswith("\n")
+rows = [l for l in dl if re.match(r"^\| 2026-\d\d-\d\d \| v1\.0\.\d+ \|", l)]
+assert len({re.match(r"^\S+ \| (v1\.0\.\d+) \|", x).group(1) for x in rows}) == len(rows)
+newest = rows[-1]
+claims = re.findall(r"\*\*(\d+) files / ([\d,]+) tests\*\*", newest)
+assert claims == [("121", "2,232")], claims
+hdr = re.search(r"^\| 文档版本 \| (v\d+\.\d+\.\d+)（(\d{4}-\d\d-\d\d)） \|$", d, re.M)
+assert hdr.group(1) == "v1.0.31" and hdr.group(2) == newest.split(" | ")[1], hdr.groups()
+heads = [l for l in dl if l.startswith("## ")]
+assert len(set(heads)) == len(heads)
+apx = [i for i, l in enumerate(dl) if l.startswith("## 附录")]
+assert min(apx) > max(i for i, l in enumerate(dl) if re.match(r"^\| 2026-", l))
+
+rl = r.split("\r\n")
+gates = [i for i, l in enumerate(rl) if re.match(r"^### \d+\.\d+.*门禁", l)]
+frm = gates[-1]
+to = next((i for i in range(frm + 1, len(rl)) if re.match(r"^#{2,3} ", rl[i])), len(rl))
+gc = re.findall(r"\*\*(\d+) files / ([\d,]+) tests\*\*", "\r\n".join(rl[frm:to]))
+assert gc == [("121", "2,232")], gc
+
+
+def blanks(t):
+    best = run = 0
+    for l in t.split("\r\n"):
+        run = run + 1 if l == "" else 0
+        best = max(best, run)
+    return best
+
+
+assert blanks(d) <= 2 and blanks(r) <= 2, (blanks(d), blanks(r))
+tens = [m.group(1) for m in (re.match(r"^### (10\.\d+)", l) for l in rl) if m]
+assert tens == [f"10.{i + 1}" for i in range(len(tens))]
+print("OK design CR/LF", d.count("\r"), "lines", len(dl), "| report CR/LF", r.count("\r"), "lines", len(rl))
+print("newest row:", newest[:60], "... claim", claims)
+print("gate claim:", gc)

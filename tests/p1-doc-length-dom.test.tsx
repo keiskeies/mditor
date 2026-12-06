@@ -59,8 +59,12 @@ afterEach(() => {
 describe("F-12 statusbar: 中文显示字数", () => {
   it("中文文档显示「字」，并且千位分组（《02》 画板 2 的「1,204 字」）", async () => {
     await openSeedDoc("zh.md", ZH_DOC);
-    expect(useEditorInfo.getState().length).toEqual({ chars: 1620, words: 0, cjkDominant: true });
+    // `setLength` is called from EditorArea's mount effect, so `editor-input` can exist
+    // one commit before the measurement lands: wait for the cell first (it renders the
+    // same store) and only then read the state back. Asserting here failed on a loaded
+    // CI runner while passing locally, because it read the `beforeEach` reset values.
     await expectCell(`1,620 ${t("status.chars")}`);
+    expect(useEditorInfo.getState().length).toEqual({ chars: 1620, words: 0, cjkDominant: true });
     expect(lengthCell().textContent).not.toContain(t("status.words"));
   });
 
