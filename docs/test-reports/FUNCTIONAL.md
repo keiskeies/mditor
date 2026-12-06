@@ -862,3 +862,92 @@ C 的失败是关键信息：多语言是「逐语言各构建一遍」，只要
    仍未在自动化里覆盖，真键盘验收仍缺。
 4. 上轮遗留项不变：`perf` 300ms 预算如何处置未决；8 个 release 附件未登记 sha256；HKCU 四个孤立裸 ProgID 无处置决定；
    `src/main.tsx` 的 `?mobile=1` 调试开关去留未定；B70 未本地复现。
+
+## 19. 追加轮（v1.0.37）：四个上下文弹层合并为一份键盘契约（§5.4 表里没有的那一类）
+
+### 19.1 本轮改了什么（`73da1f1`，1 个提交）
+
+§5.4 控件表**没有一行管上下文弹层**：PreviewToolbar 与 MobileToolbar 两行只写「溢出菜单」四个字，
+MenuBar 那行写的是 `menubar` 的键盘。而本应用其实有**四个**由上下文动作打开的弹层（树右键、标签右键、
+预览「⋯」、移动端「⋯」），本轮之前它们是四种行为：标签弹层能被 Esc 关掉但**从不取焦点**、树弹层**完全没有
+键盘路径**、预览「⋯」把焦点留在触发者上、四个各自写一份 Escape + window 捕获 `mousedown`。现由
+`src/panels/popupMenu.ts`（234 行，一个 hook）统一持有：打开即把焦点交给首行（APG「authors are
+responsible for ensuring focus moves to an item inside of a `menu` when the `menu` opens」）、↑/↓ 夹住
++ Home/End、行 `tabindex=-1`（整个弹层一个 Tab 停靠点）、Tab 关闭并继续、Esc 与点击外部关闭并把焦点
+交回打开它的地方。`←`/`→` **刻意不绑定**，与上一轮 menubar 那一支相反：APG 明写「if the `menubar`
+were not present, e.g., the menus opened from a menubutton, Right Arrow would not do anything」，弹层没有
+兄弟菜单，一个被吞掉的键比从未接管过的键更糟。
+
+1. **弹层墨色与尺寸不再由宿主工具条决定**：预览「⋯」是 `.preview-pane__bar` 的 DOM 后代，preview.css 的
+   `.preview-pane__bar button`（0,1,1）压过 app.css 的 `.menu__row`（0,1,0），行里因此长出 chip 的
+   `padding: 0 6px` / 24px 盒子 / `radius: 4px`，并继承工具条自己声明的 `--fg-dim`——菜单行看起来像一排
+   灰掉的 chip。修法不是再加补偿规则，而是 app.css 里一条 selector-list 双胞胎
+   `.menu__row, .preview-pane__bar .menu__row`：它点名的是**条**（漏的来源），不是 `.preview-more`，
+   将来任何挂在别的 (0,1,1) 容器下的弹层自动同解。`white-space` 取回 `normal`（B64 的 `nowrap` 是 32px
+   行规则，条没有可长高的余量，菜单行有）。hover 同理补 `:not([aria-disabled="true"])`——该规则是
+   (0,2,1)，会压过 app.css 的 `.menu__row[aria-disabled="true"]`（0,2,0），恰好在最要紧的那一次悬停上把
+   不可用行点亮。
+2. **预览「⋯」展开后是菜单不是工具条的缩小版**（上一轮未收口第 1 条到此收口）：WAI-ARIA 1.2 把
+   `group` / `menuitem` / `menuitemcheckbox` / `menuitemradio` 定为 `menu` 的 Required Owned Elements
+   并对其它子角色标 Children Presentational，裸 `<button>` 挂在 menu 下读屏**不会播报**、勾选状态也**不会念**。
+   因此条外三个字号控件在弹层里是 `menuitem` 三行（中间那行由被动读数改为「恢复 100%」+ 右列当前比例，
+   即 Firefox / VS Code 的 Reset Zoom 行形，四次 A− 之后不必数着往回按），开关行是 `menuitemcheckbox` +
+   `aria-checked`（勾选符改由 `[aria-checked="true"]` 上色，不再靠 `is-on` 类——状态只有一份真相），
+   两组之间 `role="separator"`（隐式 `horizontal`，与实形一致，故不写 `aria-orientation`，与上一轮 menubar
+   同判）。三处 `role="menu"` 与两个 `role="group"` 全部取得可及名：新增 `ctx.treeMenu`「文件操作」/
+   `ctx.tabMenu`「标签页操作」/ `preview.menu`「预览操作」/ `preview.fontGroup` / `preview.readingGroup` /
+   `preview.fontReset` 六个 zh/en 键，命名统一「X 操作」同一口径（`role="menu"` 不从内容取名，
+   `role="group"` 无自身可及名）。
+3. **裁决 18 补到弹层**：标签弹层的「关闭右侧标签」与预览弹层的「导出 HTML」此前用 HTML `disabled`
+   （上一轮只做了菜单栏），改为 `aria-disabled` 且保持停靠点；`m1-tabcap` 与 `p1-preview-toolbar-dom` 相应
+   从 `.disabled` / `toBeDisabled()` 迁走，并补回 HTML 属性曾免费给到的两条不变量（`disabled === false`
+   仍可聚焦、`tabindex === "-1"` 非 Tab 停靠点）——`.disabled` 对菜单行恒 `false`，不迁移就是**空断言**。
+4. **测试**：新增 `tests/p1-popup-keyboard-dom.test.tsx`（15 例，挂在真实 `<App/>` 上而非自造桩）+
+   `p1-mobile-sheet-dom` 两例（移动端「⋯」的箭头行走与 Tab 归还）+ `m1-tabcap-contract` 一例盯住四份实现
+   不再各自长出副本。反副本的判据是「window 捕获阶段的 `mousedown`」——弹层没有遮罩，必须把窗口其余部分
+   当作关闭面，这个动作别无理由；**Esc 不能当判据**，树的内联输入框与移动端收起键盘本来就要处理它。
+
+### 19.2 门禁（本轮末次实测，非引用上一轮）
+
+本机（`73da1f1` + 未提交的 `01` 修订）：`npm run typecheck` 退出 0、`eslint src --max-warnings 0` 退出 0、
+`npm run test:unit` **128 files / 2,307 tests** 全通过、`npm run test:perf` m5 **4/4** + m4 **13/13**、
+`tests/m-doc-structure-contract.test.ts` 11/11。较上一轮多 1 个文件、18 条用例（`p1-popup-keyboard-dom` 15 +
+`p1-mobile-sheet-dom` 2 + `m1-tabcap-contract` 1）。`test:unit` 口径沿用上一轮（`m5-live-bench` 与
+`m4-bench` 两个 bench 文件由 `test:perf` 单独跑，故 130 个文件里此处记 128）。
+perf 本轮隔离实测：keystroke P50 5.21 / P95 9.13 / **max 29.75ms**（红线 30ms）、完整 dispatch P95 9.92 /
+max 13.20ms、冷全量渲染 4001 块 792ms、FR-pv-05 改一个词 40.2ms（预算 60ms）、锚点重测一次改动 settled
+245ms（4001 个锚点，预算 900ms，`m4-bench.ts:276`）。本轮零 Rust、零 CI、零打包元数据改动，未跑 `cargo test`。
+
+### 19.3 三处实测缺陷（都在生产代码里，不在测试里）
+
+写 witness 时红了 3 条，逐条用一次性探针文件定位后确认**没有一条是测试写错**，全部改的是实现：
+
+1. **焦点归还的目标必须在打开那一刻固定**。`owner` 是调用方 state 的闭包，而「关闭弹层」正是那个 state
+   变化——卸载 effect 跑起来时 `tabs.tsx` 的 `ctx` 已是 `null`，查询返回空，实测「Esc 后 `activeElement`
+   是 `<body>`」。现改为开层时解析并存进 `backRef`，并保留 `document.contains` 复核：「关闭标签」关掉的
+   正是右键那个标签时节点会失效，此时不强行聚焦。
+2. **`at === -1` 时 `Math.min(-1, len - 1)` 仍是 `-1`**，`list[-1]` 把 ↓ 静默吞掉。alt-tab 回到窗口后
+   焦点飘在 `<body>`，此时按 ↓ 本该从头开始走。
+3. **编辑器挂载 effect 里的 `cmView.focus()` 会抢焦点**。`openFile` 在 `bridge().readFile()` 解析**之前**
+   就挂视图，所以用户在读档这几毫秒里打开的任何弹层都会在随后被抢走——弹层还挂在屏幕上，方向键已经进了
+   编辑器。加窄例外：焦点已在 `[role="menu"]` 里时不抢（点标签、点树行仍照旧进编辑器）。
+
+另外 Tab 的归还需**同步**做（不能等卸载 effect：effect 等「焦点丢了」，而 Tab 还在半途、焦点仍在行上），
+因此「没有更好的持有者」这条判据要涵盖*正在关闭的弹层自己的行*——那份焦点同样没有未来；判据读
+`ref.current` 区分两条路径（卸载后 React 已清空它），所以指针用户在编辑器里按 Esc 不会被拽出光标。
+
+### 19.4 未收口（如实列出，不得视为已完成）
+
+1. **四个弹层都没有定位/翻转**：树右键是 `style={{ left: ctx.x, top: ctx.y }}` 完全不夹取；标签右键只夹
+   水平（`Math.min(ctx.x, window.innerWidth - 220)`）；预览「⋯」与移动端「⋯」是 CSS 锚定
+   （`top: calc(100% + 2px)`），一律向下。在窗口下半区右键，菜单会掉出视口。本轮只统一了键盘与焦点，
+   定位是另一件牵连四个面板 + 需要真实布局度量的活，没有顺手塞进来。
+2. 焦点环「看得见」在 jsdom **仍无法取证**（`css: false`、`getClientRects` 被钉成常量），§5.7 全部是源码
+   文本契约；本轮新增的弹层墨色/尺寸一致性同样是文本契约，不证明浏览器画成那样。归 §7「视觉回归缺 harness」。
+3. jsdom 不把 Enter/Space 合成 `click`、Tab 不移动焦点。本轮的 Tab 断言只证明**hook 的同步归还**发生
+   （派发 Tab 后焦点回到触发者），不证明自然 Tab 序把用户带到该去的地方；真键盘验收仍缺。
+4. m5 keystroke **max 29.75ms 距 30ms 红线只剩 0.25ms**，且 full-suite 并发下 m4/m5 时间带会漂移：实测
+   同一棵树 full run 两次分别为 0 失败与 2 条时间断言失败，而 `0587379` 干净基线 full run 红 **3** 条——
+   即该现象**先于本轮存在**，不能算本轮引入，但红线余量确实薄。
+5. 前轮遗留不变：`perf` 300ms CI 预算如何处置未决；8 个 release 附件未登记 sha256；HKCU 四个孤立裸 ProgID
+   无处置决定；`src/main.tsx` 的 `?mobile=1` 调试开关去留未定；B70 未本地复现。
