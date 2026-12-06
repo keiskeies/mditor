@@ -4,23 +4,31 @@
  * The spec's 整改 column reads 「统一 2px accent outline，offset 2px」. That rule has
  * existed since the token migration — `tokens.css` declares `:focus-visible { outline:
  * 2px solid var(--accent); outline-offset: 2px }` — so "unify" was never about writing
- * it, it was about *stopping the overrides*. Eleven component rules did override it, in
- * three different ways, and the audit had to measure each to tell them apart:
+ * it, it was about *stopping the overrides*. Nineteen declarations in app.css did
+ * override it, in four different ways, and the audit had to measure each to tell them
+ * apart:
  *
- *   1. **Downgrades.** Four rules restated the ring at `1px` (`.conflictdiff__close`,
- *      `.breadcrumb__crumb`, `.statusbar__cell--btn`, `.dirtyask__btn`). A thinner ring
- *      is the same indicator, so these looked defensible — until the geometry said
- *      otherwise. `.breadcrumb__crumb` and `.statusbar__cell--btn` sit in the `--status-h`
- *      24px bar, which is the last row of an `overflow: hidden` root: `outline-offset: 2px`
- *      drew half the ring outside the window. The focus indicator was not thin, it was
- *      unseeable. Both now take the global ring inset.
- *   2. **Suppression.** Three rules deleted the indicator outright (`outline: none` on
- *      `.sidebar__tree`, `.findbar__input`, `.searchpanel__input`). `.sidebar__tree` is
- *      the worst of them: it is the tree's own `tabIndex={0}` widget, so tabbing into the
- *      file list produced *no* visible change — a plain SC 2.4.7 failure.
+ *   1. **Downgrades.** Six rules restated the ring at `1px` (`.conflictdiff__close`,
+ *      `.breadcrumb__crumb`, `.statusbar__cell--btn`, `.dirtyask__btn`,
+ *      `.settings__search`, `.settings__select`). A thinner ring is the same indicator,
+ *      so these looked defensible — until the geometry said otherwise.
+ *      `.breadcrumb__crumb` and `.statusbar__cell--btn` sit in the `--status-h` 24px bar,
+ *      which is the last row of an `overflow: hidden` root: `outline-offset: 2px` drew
+ *      the ring outside the window. The focus indicator was not thin, it was unseeable.
+ *      Both now take the global ring inset.
+ *   2. **Suppression.** Four rules deleted the indicator outright (`outline: none` on
+ *      `.sidebar__tree`, `.editor-area__input`, `.findbar__input`,
+ *      `.searchpanel__input`). `.sidebar__tree` is the worst of them: it is the tree's
+ *      own `tabIndex={0}` widget, so tabbing into the file list produced *no* visible
+ *      change — a plain SC 2.4.7 failure. `.editor-area__input` was dead CSS (no element
+ *      in the repo carries that class since the initial commit) and was deleted only
+ *      after that was verified, because deleting an `outline: none` that *is* live
+ *      changes what a keyboard user sees.
  *   3. **Duplication.** Five mobile rules repeated the global declaration verbatim at
  *      `(0,3,0)`. Same pixels, so no bug — but they survive a change to the global rule
  *      silently, which is exactly how the palette drifted before §5.3.
+ *   4. **Inset restatements.** Four sheet/menu rows needed the negative offset but
+ *      copied the ring with it; the offset alone is the part that is theirs.
  *
  * The invariant this file protects: **the ring is declared once.** A rule may only move
  * it inward (`outline-offset: -2px`) where the element is flush with a clipping edge, and
@@ -51,14 +59,14 @@ function declarations(css: string, prop: RegExp) {
   const rule = /([^{}]+)\{([^{}]*)\}/g;
   let r: RegExpExecArray | null;
   while ((r = rule.exec(body)) !== null) {
-    const selector = r[1].trim().replace(/\s+/g, " ");
+    const selector = r[1]!.trim().replace(/\s+/g, " ");
     const decl = /(?:^|[;{\s])([a-z-]+)\s*:\s*([^;{}]+)/g;
     let d: RegExpExecArray | null;
-    while ((d = decl.exec(r[2])) !== null) {
-      if (!prop.test(d[1])) continue;
+    while ((d = decl.exec(r[2]!)) !== null) {
+      if (!prop.test(d[1]!)) continue;
       out.push({
         selector,
-        value: d[2].trim(),
+        value: d[2]!.trim(),
         line: body.slice(0, r.index + d.index).split("\n").length,
       });
     }
@@ -70,7 +78,7 @@ describe("§5.7 SC 2.4.7 — the focus ring is declared once", () => {
   it("declares the global ring in tokens.css exactly as the spec words it", () => {
     const globals = declarations(TOKENS_CSS, /^outline$/).filter((d) => d.selector === ":focus-visible");
     expect(globals).toHaveLength(1);
-    expect(globals[0].value).toBe("2px solid var(--accent)");
+    expect(globals[0]!.value).toBe("2px solid var(--accent)");
     const offsets = declarations(TOKENS_CSS, /^outline-offset$/).filter((d) => d.selector === ":focus-visible");
     expect(offsets.map((d) => d.value)).toEqual(["2px"]);
   });
@@ -96,13 +104,16 @@ describe("§5.7 SC 2.4.7 — the focus ring is declared once", () => {
 
   it("moves the ring inward only on the enumerated flush surfaces", () => {
     // Each of these is drawn against an edge it cannot escape: the 24px status bar
-    // (`--status-h`, last row of an overflow:hidden root), the sidebar scroller that
-    // fills the panel, the editor frame, and the mobile sheet/menu rows that sit flush
-    // inside a fixed-height row. Adding to this list means naming that edge.
+    // (`--status-h`, last row of an overflow:hidden root), the tab strip
+    // (`overflow-y: hidden` with the tabs stretched to `--tab-h`), the sidebar
+    // scroller that fills the panel, the editor frame, and the mobile sheet/menu rows
+    // that sit flush inside a fixed-height row. Adding to this list means naming that
+    // edge — which is the whole point: "it looked better inset" is not an edge.
     const allowed = [
       ".sidebar__tree:focus-visible",
       ".breadcrumb__crumb:focus-visible",
       ".statusbar__cell--btn:focus-visible",
+      ".tab:focus-visible",
       ".cm-editor:has(.cm-content:focus-visible)",
       ".mob-sheet__x:focus-visible",
       ".mob-sheet__row:focus-visible",
@@ -123,11 +134,12 @@ describe("§5.7 SC 2.4.7 — the focus ring is declared once", () => {
   });
 
   it("leaves the ring to the global rule wherever nothing requires otherwise", () => {
-    // The 2026-12-07 sweep deleted 11 declarations of the global value: 5 mobile rules
-    // that restated it verbatim at `(0,3,0)`, 4 one-px downgrades, and the sheet rows
-    // that only needed the offset. A restatement outlives a change to the rule it copies,
-    // which is how the palette drifted before §5.3. What may remain is exactly two rules,
-    // each for a reason the global selector cannot express.
+    // The 2026-12-07 sweep deleted 19 declarations: 4 one-px downgrades, 4 `outline:
+    // none`, 5 mobile rules that restated the global value verbatim at `(0,3,0)`, and
+    // 4 sheet/menu rows that only needed the inset offset. A restatement outlives a
+    // change to the rule it copies, which is how the palette drifted before §5.3. What
+    // may remain is exactly two rules, each for a reason the global selector cannot
+    // express.
     const declared = declarations(APP_CSS, /^outline$/).map((d) => d.selector);
     expect(declared.sort()).toEqual([
       // The editor takes focus on `.cm-content`, so no ancestor selector can ring the
