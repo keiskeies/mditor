@@ -787,3 +787,78 @@ C 的失败是关键信息：多语言是「逐语言各构建一遍」，只要
    右键「打开方式」类型名变英文这一 B 方案代价在 CI 产物上的实际效果未观察。
 4. 遗留项与前轮相同：HKCU 下四个孤立裸 ProgID（`md|markdown|mdown|mkd`）无处置决定；`src/main.tsx` 的
    `?mobile=1` 调试开关保留与否未定；无视觉回归 harness；B70 仍未本地复现。
+## 18. 追加轮（v1.0.36）：《01》§5.4 三行的可访问性那一格补全（焦点环 / 树 / 标签 / 菜单）
+
+### 18.1 本轮改了什么（`51a78fc`…`095a248`，7 个提交）
+
+本轮起点是一轮完整产品界面走查（P0/P1/P2 早已勾完，走查找的是**规格之外**与**规格写了但没做**的两类）。
+逐条回读后确认下面四组是后者：《01》§5.4 控件表第三格写着的东西，代码里只落了角色名。改动全部有出处，
+不引入未定义的色值或尺寸。
+
+1. **焦点可见（§5.7 / SC 2.4.7 + 1.4.11）**：`tokens.css:114` 的全局 2px accent ring 早已存在，缺陷是
+   `app.css` 里 **19 条**局部声明把它盖回去（4 条降成 1px、4 条 `outline: none`、11 条原样照抄），其中状态栏
+   那两条所在容器是 24px 高 + 根容器 `overflow: hidden`，offset 为正的外描边**被裁掉**——声明了焦点环而用户
+   一个像素也看不见。真正的空洞是 `.sidebar__tree`：它本身就是承载方向键的 `tabIndex=0` 控件，`outline: none`
+   删掉了它唯一的指示器。CodeMirror 基础主题的 `1px dotted #212121` 对深色编辑面实测 **1.04:1**（浅色 16.1:1），
+   即应用里最大的可聚焦区域在深色下没有焦点指示；压掉后由 `:has(.cm-content:focus-visible)` 补键盘态内描边。
+   新增 `tests/p0-focus-ring-contract.test.ts`（7 例）锁「ring 只声明一次 + 内描边白名单必须写明被哪条边裁」。
+   同处修掉 §5.7 的另一处**色表少量一面**：`--border-strong` 深色 `#626d7a` 对 `--bg-editor` 3.17 过关、
+   对 `--bg-side` **2.89** 不合格，而门禁只断言编辑区那面。改 `#6b7683`（3.62 / 3.29），门禁按面参数化为 4 条。
+2. **文件树键盘（§5.4 TreeRow）**：方向键此前只有 ↑/↓，←/→ 交给浏览器默认行为，键盘用户无法折叠目录、
+   也无法从目录里退出来。补 ArrowLeft/ArrowRight/Home/End（`src/fs/tree.ts` 两个纯函数，不新建第二套可见行模型）。
+   另在 §5.4 记录「selected 与 current 为什么必须仍是两个属性」。**有意未做**：TreeRow 的 `drop` 状态语义
+   （拖入打开 vs 移动文件）《00》《01》都没定义，属先改规格再实现，已登记在《01》§7「规格之外项」。
+3. **标签条（§5.4 TabItem）**：`role=tab` 从 FR-tab-01 就在，但没有 roving tabindex、没有方向键，
+   于是「获得焦点的标签」与「活动标签」可以长期不一致，且每个标签各占一个 Tab 停靠点；关闭按钮名称也没有
+   「关闭 {文件名}」。现按 APG tablist 补齐，Delete 关闭走同一个 `closeTab()`，FR-file-08 的三态提示不可旁路
+   （用真实 `dirty-dialog` 面板证明，不是自造桩）。`.tab:focus-visible` 用 `outline-offset: -2px`：
+   `.tabbar__strip` 是 `overflow-y: hidden` 且标签撑满 `--tab-h`，外描边四边全被裁。
+4. **菜单栏（§5.4 MenuBar，本轮最后一格，`095a248`）**：整格除角色外全缺——无键盘、`aria-haspopup/expanded`
+   一个都没有、`disabled` 用 HTML 属性（把不可用行同时移出 Tab 序与可及性树）。改为 `aria-disabled` 且保持可聚焦，
+   依据是 W3C APG «Menu and Menubar Pattern» 两处明写（「Disabled menu items are focusable but cannot be
+   activated」「aria-disabled is set to true」）与《00》裁决 18 对命令面板的同判。原生菜单会跳过灰行，这是本表
+   与桌面观感唯一有意分歧处，理由是可发现性；代价是「不可激活」从此由 `onClick` 里的 `commands.isEnabled` 复核承担。
+   菜单内 ↑/↓ 不回绕（Windows/VS Code 均如此），据此按 APG 的对应条款补 Home/End。补 `aria-label`（新增 `menu.bar`
+   zh/en 两键）与 `role=separator`；**未加** `aria-orientation`——WAI-ARIA 1.2 规定 `separator` 的隐式值就是
+   `horizontal`，与实形一致，写出来只是重复。**灰行墨色由 `opacity: .45` 改 `--fg-faint`**：行成为焦点停靠点后
+   `opacity` 会把焦点环一起压淡，`--accent` 对 `--bg-side` 从 6.43 / 4.67 掉到 2.43 / 1.92（sRGB 空间按 alpha
+   合成；线性光合成更低，两种口径都低于 SC 1.4.11 的 3:1）。灰行墨色本身不是合规失败（SC 1.4.3 豁免非活动组件），
+   是可读性判断。`.quick__row--off` 保留 `opacity` 是**有意的**：面板行用 `aria-activedescendant`，DOM 焦点不在行上、
+   没有环可压。
+
+### 18.2 门禁（本轮末次实测，非引用上一轮）
+
+本机（`095a248` 工作树）：`npm run typecheck` 退出 0、`eslint src --max-warnings 0` 退出 0、
+`npm run test:unit` **127 files / 2,289 tests** 全通过、`tests/m-doc-structure-contract.test.ts` 11/11。
+`npm run test:perf`：m5 **4/4**（keystroke P50 5.30 / P95 9.41 / max 29.46ms，红线 30ms；完整 dispatch P95 4.78ms）
++ m4 **13/13**。较上一轮台账多 6 个文件、57 条用例，新增的 6 个文件共 55 条（`p0-color-contract` 10、
+`p0-focus-ring-contract` 7、`p1-tree-keyboard-dom` 12、`p1-tabs-keyboard-dom` 8、`p1-menubar-keyboard-dom` 15、
+`p2-keyboard-acceptance` 3），余 2 条在既有文件内补。本轮**未改** Rust、CI 配置与打包元数据，因此未跑 `cargo test`
+（无 Rust 改动，跑它不增加证据）。
+
+本轮**不做**跨平台真机验收，也不改 §14.4/§15.3 悬置的 `perf` 口径。
+
+### 18.3 断言口径的两处更正（`.disabled` 从此测不出东西）
+
+`aria-disabled` 迁移之后，`.disabled` 对菜单栏所有行恒为 `false`——原断言会变成**空断言**而不是失败断言，
+这类失效比红测更危险。实测确认 jest-dom v7 的 `toBeDisabled()` **不认** `aria-disabled`（`m1-tabcap` 当场
+`Received element is not disabled`），因此 `tests/m1-tabcap.test.tsx`、`tests/m12-functional-sweep.test.tsx` 三处
+（穷举 parity 循环、`file.copyPath`、`edit.*` 无编辑器门、tree 命令门）改读 `aria-disabled`，并补回 HTML `disabled`
+原本免费给到的两条不变量：该行 `disabled === false`（仍可聚焦）且 `tabindex === "-1"`（不是 Tab 停靠点）。
+穷举循环还断言「aria-disabled 与 `commands.isEnabled` 逐条一致」，灰行不是测试挑出来的而是总线算出来的。
+
+### 18.4 未收口（如实列出，不得视为已完成）
+
+1. 三处 `role="menu"` 弹层仍**没有可及名**：`src/panels/sidebar.tsx` 的文件右键菜单、`src/panels/tabs.tsx`
+   的标签右键菜单、`src/preview/PreviewPane.tsx` 的预览「⋯」菜单。APG 要求 menu 有名字（`aria-label` 或
+   `aria-labelledby`），本轮只做了菜单栏自己的弹层。这是一件独立的小活，牵连三个面板与三条 i18n 键，
+   没有顺手塞进本轮。
+2. 焦点环的「看得见」在 jsdom 里**无法取证**：`css: false` 使 vitest 不加载样式，`getClientRects` 被
+   `tests/setup.ts` 钉成常量。因此 §5.7 的焦点环全部是**源码文本契约**（`readFileSync` + 正则），它证明声明
+   存在且只声明一次，不证明浏览器画出了那一圈像素。真实环宽/环色的验收属 §7「视觉回归」缺 harness 那条，未变。
+3. `tests/p1-*-keyboard-dom` 的键盘事件一律派发给**持有 DOM 焦点的那个元素**（处理器就挂在它身上）。
+   实测事实：`fireEvent.keyDown(window, …)` 到不了组件的 React `onKeyDown`，因此这些文件不走 window 派发；
+   jsdom 也不会把 Enter/Space 合成 `click`、Tab 不移动焦点，所以 Enter/Space 的激活路径与 Tab 的自然焦点移动
+   仍未在自动化里覆盖，真键盘验收仍缺。
+4. 上轮遗留项不变：`perf` 300ms 预算如何处置未决；8 个 release 附件未登记 sha256；HKCU 四个孤立裸 ProgID 无处置决定；
+   `src/main.tsx` 的 `?mobile=1` 调试开关去留未定；B70 未本地复现。
