@@ -200,6 +200,11 @@ let commandsMod: CommandsMod;
  */
 async function mountMobile(doc = "hello world"): Promise<void> {
   vi.resetModules();
+  // `usePersistSession` debounces 400ms, so a case that opened a document may finish
+  // writing `session.json` to this jsdom's localStorage before the next case mounts.
+  // `restoreSession` then reopens it and the bar correctly appears — the negative cases
+  // would be asserting against a document the previous case left behind.
+  localStorage.clear();
   const bridgeMod = (await import("../src/bridge")) as BridgeMod;
   const webMod = (await import("../src/bridge/web")) as WebMod;
   const real = webMod.createWebBridge({ seed: { "d.md": doc } });
@@ -253,6 +258,7 @@ describe("F-23 the bar appears with a document and nowhere else", () => {
 
   it("draws nothing on a desktop host", async () => {
     vi.resetModules();
+    localStorage.clear();
     const bridgeMod = (await import("../src/bridge")) as BridgeMod;
     const webMod = (await import("../src/bridge/web")) as WebMod;
     bridgeMod.setBridge(webMod.createWebBridge({ seed: { "d.md": "hello world" } }));

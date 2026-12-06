@@ -194,30 +194,31 @@ mod open_filter_tests {
 mod tests {
     use super::*;
 
+    /// `Path` comparison is component-wise against the **host** separator, so these
+    /// paths are built with `/` (valid on both platforms) instead of literal
+    /// backslashes: on Linux `C:\ws\notes` is a single component, which makes the
+    /// descendant assertions below meaningless rather than merely Windows-shaped.
     #[test]
     fn is_under_covers_the_root_itself_and_refuses_siblings() {
-        let root = Path::new(r"C:\ws\notes");
+        let root = Path::new("/ws/notes");
         assert!(is_under(root, root));
-        assert!(is_under(root, Path::new(r"C:\ws\notes\a.md")));
-        assert!(is_under(root, Path::new(r"C:\ws\notes\sub\b.md")));
+        assert!(is_under(root, Path::new("/ws/notes/a.md")));
+        assert!(is_under(root, Path::new("/ws/notes/sub/b.md")));
         assert!(
-            !is_under(root, Path::new(r"C:\ws\notesx\evil.md")),
+            !is_under(root, Path::new("/ws/notesx/evil.md")),
             "a sibling sharing a prefix must not pass"
         );
-        assert!(!is_under(root, Path::new(r"C:\ws")));
+        assert!(!is_under(root, Path::new("/ws")));
     }
 
     #[test]
     fn authorize_follows_added_roots() {
         let s = AppState::default();
-        assert!(!s.authorize(Path::new(r"C:\ws\a.md")));
-        s.add_root(PathBuf::from(r"C:\ws"));
-        assert!(s.authorize(Path::new(r"C:\ws\a.md")));
-        assert!(
-            s.authorize(Path::new(r"C:\ws")),
-            "the root itself is readable"
-        );
-        assert!(!s.authorize(Path::new(r"C:\other\a.md")));
+        assert!(!s.authorize(Path::new("/ws/a.md")));
+        s.add_root(PathBuf::from("/ws"));
+        assert!(s.authorize(Path::new("/ws/a.md")));
+        assert!(s.authorize(Path::new("/ws")), "the root itself is readable");
+        assert!(!s.authorize(Path::new("/other/a.md")));
     }
 
     #[test]

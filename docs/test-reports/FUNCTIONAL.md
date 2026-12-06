@@ -414,3 +414,69 @@ Start-Process D:\item\mditor\src-tauri\target\release\mditor.exe
 - **视觉回归**：《01》P0 末条要求它，但仓库无截图基线或像素比对装置（`tests/` 下无 visual/snapshot 套件）。令牌与断点两项有测试，这一项没有。
 - **Live 阅读排版实验**：`p1-reading-type-contract` 主动拒绝 live 主题的 `fontFamily`；开启需先建《01》§6.5 的光标/选区/表格对齐回归。
 - **《01》验收清单里两条需真人的措辞**：「首次使用 15 秒内开始写作」需要真人计时，自动化不能替代。
+## 12. 追加轮（v1.0.30）：开源发布工程（打包 / CI / 双语文档）+ 两条跨平台缺陷收口
+
+本轮做的是「让别人也能构建」这一层，外加 CI 首跑抓出的两条测试缺陷。产品功能零新增。
+
+### 12.1 本轮改了什么（逐项，不含新功能）
+
+1. **`LICENSE`**：`bundle.license` 早已声明 MIT、`tauri.conf.json` 还指着 `licenseFile: ../LICENSE`，但仓库里没有这个文件 —— 打包器会读不到。补齐。
+2. **`.gitignore` 重写**：排除 `src-tauri/target/`（本机 **13 GB**，绝不能进版本库）、`node_modules/`、`dist/`、`tauri icon` 生成的 `icons/android|ios/`、根目录 `*.log`/`*.txt` 构建残留、`*.bak`、`.env*`、编辑器/系统垃圾。`shots/` **显式保留**（`FUNCTIONAL.md` 按文件名 + sha256 引用它作为测量证据）。
+3. **`.gitattributes` 新增**：`* text=auto eol=lf`，但 `/docs/**/*.md`、`/pixelcheck-v1028.md`、`/shots/**` 标 `-text` 关掉换行转换。理由是承重的：`m-doc-structure-contract` 断言《00》与本报告 **CR 数 == LF 数**，而 `shots/` 里含 `*.ps1`/`*.txt` 取证件；`*.bat`/`*.cmd` 强制 CRLF，`*.ps1` 强制 LF。
+4. **`README.md` / `README.zh-CN.md`**：中英双语互链。含三模式表、逐项功能、快捷键表（**逐条取自 `src/app/keymap.ts` 实际分派表**）、平台×产物表、发布流程、从源码构建、架构树、行尾约定。其中三条是本机踩过的真实约束：Node **22.12+**（vitest 5 拒绝 Node 20/21）、Rust 1.90 底线（Tauri 2.12 声明）、以及端口 **1420 被 Hyper-V/WSL2 动态保留**时 `npm run dev` 报 `EACCES` 的绕法。
+5. **打包元数据**（`src-tauri/tauri.conf.json`）：
+   - `bundle.fileAssociations[].name = "MDitor.markdown"`。**为什么必须显式写**：该字段被 Tauri **直接当作 Windows ProgID**，默认取 `ext[0]`；不写就等于用裸键 `md` 去抢全局命名空间，且卸载只按 `name` 清理。NSIS 生成物已核对：`!insertmacro APP_ASSOCIATE "md" "MDitor.markdown" ...` ×4。
+   - `category` 由非法值改为 `Utility`；补 `licenseFile` / `homepage` / `publisher` / `shortDescription` / `longDescription` / `copyright`；`macOS.minimumSystemVersion = "12.0"`；`linux.deb.section|priority`。
+   - `windows.nsis.startMenuFolder = "MDitor"`。
+6. **图标重生成**（`npx tauri icon`）：原 `icon.ico` **只有 1 帧 128px**（任务栏/标题栏/资源管理器小图标全在缩放单帧），现 16/24/32/48/64/256 六帧 + `icon.icns` + 512px `icon.png` + `32x32.png`/`128x128.png`/`@2x` + Windows Store logo。
+7. **`.github/workflows/ci.yml`**：`frontend`（tsc + eslint + `test:unit`）/ `rust`（ubuntu-latest + windows-latest 双跑 `cargo test --all-targets`）/ `perf`（**独立 job 且 `continue-on-error: true`**，job 名直接写「informational · not a gate」）。Linux 侧 apt 集合照抄 Tauri 上游清单（`libwebkit2gtk-4.1-dev`、`libayatana-appindicator3-dev`、`librsvg2-dev`、`libxdo-dev` …）。
+8. **`.github/workflows/release.yml`**：`push` tag `v*` / `mditor-v*` + `workflow_dispatch`；matrix 三行 —— windows（`nsis msi`）、macOS（`--target universal-apple-darwin`，`dmg app` + `zip -r -y` 保符号链接）、linux（`appimage deb rpm`，`APPIMAGE_EXTRACT_AND_RUN=1` 绕开 runner 无 FUSE）；产物 `if-no-files-found: error`，tag 触发时发 GitHub Release。`workflow_dispatch` 只出产物不发布。
+
+### 12.2 门禁（本轮末次实测，非引用上一轮）
+
+- `npm run test:unit` **121 files / 2,232 tests** 全通过。
+- `npm run test:perf` **4/4 + 13/13**：keystroke **P50 5.76ms / P95 10.18ms / max 17.47ms**（红线 30ms）、完整 dispatch **P95 4.53ms / max 9.78ms**。
+- `tsc -p tsconfig.json --noEmit` exit 0 · `eslint src --max-warnings 0` exit 0。
+- `cargo test --all-targets` **45 passed**（本轮 Rust 改动只在 `#[cfg(test)]` 内）。
+- `cargo clippy --all-targets`：**10** warnings（`(lib) generated 10`，`(lib test)` 是同 10 条重复）。见 §12.6 的口径更正。
+- GitHub Actions 首跑（run #1 @ `2fcf7ea`）：frontend ✅ · perf ✅ · rust(windows-latest) ✅ · **rust(ubuntu-latest) ❌** → §12.3 修复。
+
+### 12.3 收口一（B68）：两条 Rust 断言只在 Windows 成立
+
+CI 把「Windows 过、Linux 挂」这个组合递过来时，第一反应是链接/依赖问题，实际与依赖无关 —— 是**测试自己**用了 Windows 路径字面量去断言平台无关代码。
+
+- 被测代码：`is_under(root, p) = p == root || p.starts_with(root)`（`src/state.rs`）。这是 FR-file-02 沙箱授权的判定核。
+- 关键事实：**`Path` 的比较是按宿主机分隔符逐分量进行的**。Windows 下 `Path::new(r"C:\ws\notes")` 切成 **4** 个分量；Linux 下反斜杠不是分隔符，整串是 **1** 个分量。于是 `is_under(root, root.join("a.md"))` 在 Linux 上为 `false`，`assert!(..)` 当场失败；`authorize_follows_added_roots` 同一个成因。
+- 也就是说这两条断言在 Windows 上真正测的是「`C:\ws\notes` 会不会被切成 4 段」，与沙箱语义毫无关系 —— 它们**从来没测过自己以为在测的东西**，只是恰好在 Windows CI 上一直绿。
+- 取证方式：不靠 CI 日志（**下载 job 日志需要仓库 admin 权限**，匿名 `api.github.com` 返回 403，且本机不通 `github.com` 网页域，只有 `api.github.com` 可达）。改用**独立 `rustc` 最小复现**（只依赖 `std::path`，秒级编译）在两个宿主分别跑：Windows 打印 `components = 4 / is_under = true`，Linux 打印 `components = 1 / is_under = false`，同一份源码。这就把「平台差异发生在哪一行」钉死，而不是靠改代码碰运气。
+- 修法：**只改测试字面量**，改用两平台都合法且同样能被切成多分量的 `/ws/notes` 形态，保留原本要测的拓扑（根自身 / 直接子项 / 深层子项 / 共享前缀的兄弟 `notesx` 必须拒 / 父目录必须拒）。`is_under`、`authorize`、`app_data_dir` 等**产品代码一行未动**，Windows `cargo test` 仍 45 passed 不变。
+- 顺手登记两条**故意不动**的判断：`normalize_event_path_matches_bridge_shape` 也含 `\\?\D:\...` 字面量，但它断言的是显式的字符串替换（`strip_prefix` + `replace`），两平台结果相同；`argv_filter_keeps_only_absolute_existing_files` 里的 `"C:\Program Files\mditor.exe"` 语义只是「argv[0] 这类噪声应当被滤掉」，在 Linux 上同样会被滤掉。两者均两平台通过，改它们只会制造无依据的churn。
+
+### 12.4 收口二（B69）：全量套件下的顺序依赖伪报
+
+`tests/p2-mobile-format-bar.test.tsx` 的「没有打开文档时不画格式条」在全量运行里偶发失败，单跑同一文件 16/16 全绿 —— 典型的跨用例状态泄漏，不是产品缺陷。
+
+- 机制：`usePersistSession` 有 **400ms 防抖**（`src/App.tsx` 里 `setTimeout(..., 400)` 后才 `writeSession`）。上一条用例打开了文档，若它耗时跨过这个边界，`session.json` 就写进这个 jsdom 的 `localStorage`（web 桥的 `writeAppData` 就是 `localStorage`）。下一条用例挂载 `<App/>` 时 `restoreSession` 把它**忠实地恢复**回来 —— 文档真的开着，格式条**确实应该**出现。断言失败在替上一条用例的残留买单。
+- 为什么只有这一个文件受害：同目录的 `m10-mobile-*` 与 `p1-mobile-sheet-dom` 是**直接渲染组件**（`render(<Toolbar.MobileToolbar />)`），不挂 `<App/>`，因此不走 `restoreSession`。仓库里约 20 个真正挂 `<App/>` 的 `*-app.test.tsx` 早已各自 `localStorage.clear()`。
+- 定性取证：临时写一个两条用例的探针（A 打开 `/Root/d.md` 并等到 `session.json` 落盘；B 只做「空挂载」）→ B 打印 `tabs=["d.md"]`、格式条存在。机制确认，不是猜测；探针文件用完即删，未进版本库。
+- 修法：挂载前 `localStorage.clear()`，两处挂载点都加（`mountMobile()` 与「桌面宿主上不渲染」那条自建桥接的用例），沿用既有约定而非新抽象。
+- 非确定性证据：两次**等长**全量运行一次失败一次全通过 —— 说明它取决于上一条用例耗时是否跨过 400ms，与本轮改动无关；修复后连续全量通过。
+- 为什么没有放宽断言：`usePersistSession` 的防抖是**产品正确行为**（避免每次光标移动都写盘），把它改掉才是真回归。
+
+### 12.5 Windows 文件关联：一条旧结论被实测推翻
+
+早先记录的「`.md` 双击仍进 Sublime，因为 `FileExts\.md\UserChoice = md_auto_file` 带签名 Hash 无法合法写入」——**本轮复测时已不成立**：`FileExts\.md` 整键（含 `UserChoice`）现在**不存在**，`HKCR\.md` 默认值解析到 `MDitor.markdown`，`HKCU\Software\Classes\MDitor.markdown\shell\open\command` 指向 `mditor.exe "%1"`，但 `Start-Process foo.md` 仍然进不了 MDitor（判据用 `session.json` 是否含探针路径，不看窗口标题）。更奇怪的是：`.markdown`/`.mdown` 同样失败、`.mkd` 成功，而四条扩展的 ProgID **完全相同**；`AssocQueryString` 对四条一律返回 `0x80070483`。
+
+结论只能写到这一步：**现象真实、机制未解释**，旧解释不得再引用。广播 `SHChangeNotify(ASSOCCHANGED)` 无效。用户对 `.md` 默认程序的既有选择仍是「不动，保持现状」，MDitor 出现在右键「打开方式」里即为验收态，故本轮不继续深挖。
+
+### 12.6 一处口径失真（clippy）
+
+历次台账行写的「clippy 仍 9 warnings」只统计了 lib target。本轮实测 `cargo clippy --all-targets` 输出 `(lib) generated 10 warnings`（`(lib test)` 是同 10 条的重复计数）。**这是引用口径失真，不是新增**：本轮 Rust 改动全部在 `#[cfg(test)]` 内、贡献 0 条（10 条位置都在 `platform_win.rs` / `commands/search.rs` / `commands/fs.rs` / `state.rs` 的非测试区）。`cargo clippy` 与 §12.2 的 perf 一样，历来非门禁。
+
+### 12.7 未收口（如实列出，不得视为已完成）
+
+- **`release.yml` 从未运行过**：它由 tag 触发，本轮未打 tag（是否发布由用户决定）。因此三端产物路径**没有一次真实运行验证**。其中 macOS 的 `target/universal-apple-darwin/release/bundle/{dmg,macos}/...` 与 Linux 的 `.deb`/`.rpm` 文件名 glob 是按 Tauri 约定写的**推断**，本机（Windows）无法验证；首次真跑大概率要按日志调 glob。`ci.yml` 只能证明工作流语法与 rust/frontend job，证明不了打包路径。
+- **跨平台真机验收仍缺**：本机只有 Windows + WebView2。本轮为定位 B68 用过 Docker `ubuntu:22.04` 复现 cargo 构建，但那是命令行编译环境，**不是** WebKitGTK GUI 验收，未产出任何 Linux 侧产品结论。
+- **HKCU 四条裸 ProgID 孤儿**：`HKCU\Software\Classes\md|markdown|mdown|mkd` 仍在，`shell\open\command` 指向 `mditor.exe "%1"`；换成 `MDitor.markdown` 后新卸载器只删后者，裸键无人清理（要么手工删，要么安装器加 purge，未决）。
+- **本轮产物的取证不完整**：打包元数据/图标改动后跑过 `npm run build:exe`（exit 0，`MDitor_0.1.0_x64-setup.exe` **3,785,224 B**），但**未登记 sha256**，也没有在这份产物上重做真机冒烟；§10.6/§11 的哈希仍只各自描述那一份产物。
+- **视觉回归 / 真人计时两项**沿用 §11.4 的未收口状态，本轮未触碰。
