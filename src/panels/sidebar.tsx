@@ -518,6 +518,15 @@ function TreeGlyph({ dir, expanded }: { dir: boolean; expanded: boolean }) {
   );
 }
 
+/**
+ * §5.4 「`role=treeitem`、`aria-level/expanded/current`」 — why `aria-selected` and
+ * `aria-current` coexist rather than duplicate: `aria-selected` is the tree's own
+ * cursor (the ARIA tree pattern has no other single-select property, so it is not
+ * interchangeable), while `aria-current="page"` marks the row of the *document being
+ * edited* (§5.3.6 「当前文件」/F-08). Two facts, two attributes: the cursor moves with
+ * the arrow keys, the current marker moves with the active tab, and neither drags
+ * the other — p1-tree-active-dom pins each half moving alone.
+ */
 const TreeRow = memo(function TreeRow({
   node,
   depth,
