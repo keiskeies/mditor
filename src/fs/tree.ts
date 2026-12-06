@@ -79,6 +79,36 @@ export function visibleRows(nodes: TreeNode[], depth = 0): Array<{ node: TreeNod
   return out;
 }
 
+export type Row = { node: TreeNode; depth: number };
+
+/**
+ * In the flattened `visibleRows()` list, the index of the row just after `idx`
+ * that is its first visible child, or -1 when there is none. A child row follows
+ * its dir immediately and exactly one level deeper, so depth alone decides — no
+ * node flag to trust, and an expanded-but-empty dir (children filtered away by
+ * FR-file-02) correctly has no first child to step into.
+ */
+export function firstChildIdx(rows: Row[], idx: number): number {
+  const next = rows[idx + 1];
+  const here = rows[idx];
+  return here && next && next.depth === here.depth + 1 ? idx + 1 : -1;
+}
+
+/**
+ * In the flattened `visibleRows()` list, the index of `idx`'s parent dir, or -1
+ * for a root-level row (which has no parent inside the tree). Pre-order flattening
+ * puts the nearest earlier row of a shallower depth exactly at the parent.
+ */
+export function parentIdx(rows: Row[], idx: number): number {
+  const here = rows[idx];
+  if (!here) return -1;
+  for (let i = idx - 1; i >= 0; i--) {
+    const r = rows[i]!;
+    if (r.depth < here.depth) return i;
+  }
+  return -1;
+}
+
 export function parentOf(path: string, rootPath: string): string {
   const i = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   if (i <= 0) return "";

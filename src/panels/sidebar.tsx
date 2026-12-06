@@ -13,7 +13,7 @@ import { useUi, useTabs } from "../app/stores.js";
 import { runCommand } from "../app/commands.js";
 import { t } from "../i18n/index.js";
 import { openFile, openFailureIsReported, useWorkspace } from "../fs/docs.js";
-import { useTree, visibleRows, type TreeNode } from "../fs/tree.js";
+import { useTree, visibleRows, firstChildIdx, parentIdx, type TreeNode } from "../fs/tree.js";
 import { OutlinePanel } from "./outline.js";
 import { EmptyState } from "./EmptyState.js";
 import { SearchPanel } from "./searchPanel.js";
@@ -304,6 +304,39 @@ function FilesTreePanel() {
         } else if (e.key === "ArrowUp") {
           e.preventDefault();
           select(rows[Math.max(0, idx - 1)]?.node.path ?? null);
+        } else if (e.key === "Home") {
+          // first/last of the same flattened list ↑↓ walks — no second model of
+          // "what is visible" to keep in sync.
+          e.preventDefault();
+          select(rows[0]!.node.path);
+        } else if (e.key === "End") {
+          e.preventDefault();
+          select(rows[rows.length - 1]!.node.path);
+        } else if (e.key === "ArrowRight" && idx >= 0) {
+          // §5.4 「方向键」 at the two axes ↑↓ cannot reach: → opens a collapsed
+          // dir, steps into an open one, no-ops on a file. Consumed even when inert,
+          // like the palette's arrows (commandPalette.tsx): the key must not leak on
+          // to the global keymap or scroll the list sideways.
+          // 「*」 (expand-all-siblings) is deliberately absent: every sibling's children
+          // is a separate awaited bridge roundtrip, so an expand-all would either lie
+          // about unloaded dirs or turn one keypress into N — not cheap, so not here.
+          e.preventDefault();
+          const row = rows[idx]!;
+          if (row.node.dir && !row.node.expanded) void toggle(row.node.path, true);
+          else {
+            const kid = firstChildIdx(rows, idx);
+            if (kid >= 0) select(rows[kid]!.node.path);
+          }
+        } else if (e.key === "ArrowLeft" && idx >= 0) {
+          // ← collapses an open dir, else steps out to its parent; root-level rows
+          // have no parent (parentIdx stays -1), so the key is an honest no-op.
+          e.preventDefault();
+          const row = rows[idx]!;
+          if (row.node.dir && row.node.expanded) void toggle(row.node.path, false);
+          else {
+            const par = parentIdx(rows, idx);
+            if (par >= 0) select(rows[par]!.node.path);
+          }
         } else if (e.key === "Enter" && idx >= 0) {
           e.preventDefault();
           void openNode(rows[idx]!.node);
