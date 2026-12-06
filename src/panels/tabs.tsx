@@ -3,6 +3,7 @@ import { useTabs, useUi } from "../app/stores.js";
 import { closeTab, closeAllTabs, closeOtherTabs, closeTabsToRight } from "../fs/docs.js";
 import { TAB_DRAG_TYPE } from "../editor/frEd11Model.js";
 import { Icon } from "./icons.js";
+import { usePopupMenu } from "./popupMenu.js";
 import { t } from "../i18n/index.js";
 
 /** FR-tab-01 tabbar with dirty dot, close button, middle-click close, overflow scroll.
@@ -36,7 +37,15 @@ export function TabBar() {
   // happens to be active.
   const [ctx, setCtx] = useState<{ x: number; y: number; id: string } | null>(null);
   const anchor = ctx ? tabs.findIndex((tb) => tb.id === ctx.id) : -1;
-  const menuRef = useRef<HTMLDivElement>(null);
+  // §5.4: the right-click menu is a named `role="menu"` that takes focus, walks with the
+  // arrows and hands focus back to the tab it was opened from (panels/popupMenu.ts). The
+  // owner is resolved by id rather than captured, because 「关闭标签」 on the anchor removes
+  // the very element focus would otherwise be returned to.
+  const tabMenu = usePopupMenu({
+    open: !!ctx,
+    close: () => setCtx(null),
+    owner: () => (ctx ? document.getElementById(`tab-btn-${ctx.id}`) : null),
+  });
   // FR-tab-01 拖拽换序: the id in flight and the index being hovered (the drop
   // marker). Local, not the store, because a drag released outside the strip must
   // leave the tab order untouched.
@@ -111,26 +120,9 @@ export function TabBar() {
     }
   }
 
-  // same dismissal contract as the tree context menu: Escape or a click
-  // anywhere outside closes it (the menu must never trap the user)
-  useEffect(() => {
-    if (!ctx) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        setCtx(null);
-      }
-    };
-    const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setCtx(null);
-    };
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("mousedown", onDown);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("mousedown", onDown);
-    };
-  }, [ctx]);
+  // Escape, click-away, the arrow walk and the focus hand-off all live in `usePopupMenu`.
+  // (There used to be a local Escape + outside-click effect here — the third copy of that
+  // contract in this codebase, and the copy that had no focus hand-back in it.)
 
   return (
     <div className="tabbar" data-testid="tabbar">
@@ -243,10 +235,12 @@ export function TabBar() {
       {ctx && (
         <div
           className="ctxmenu ctxmenu--tabs"
-          ref={menuRef}
+          ref={tabMenu.ref}
           style={{ left: Math.min(ctx.x, window.innerWidth - 220), top: ctx.y }}
           data-testid="tab-ctxmenu"
           role="menu"
+          aria-label={t("ctx.tabMenu")}
+          onKeyDown={tabMenu.onKeyDown}
         >
           <CtxRow
             labelKey="cmd.closeTab"
@@ -257,18 +251,18 @@ export function TabBar() {
           <CtxRow
             labelKey="cmd.closeOtherTabs"
             data="ctx-tab-close-others"
-            disabled={tabs.length < 2}
+            off={tabs.length < 2}
             onClose={() => setCtx(null)}
             onClick={() => void closeOtherTabs(ctx.id)}
           />
           <CtxRow
             labelKey="cmd.closeTabsRight"
             data="ctx-tab-close-right"
-            disabled={anchor < 0 || anchor >= tabs.length - 1}
+            off={anchor < 0 || anchor >= tabs.length - 1}
             onClose={() => setCtx(null)}
             onClick={() => void closeTabsToRight(ctx.id)}
           />
-          <div className="menu__sep" />
+          <div className="menu__sep" role="separator" />
           <CtxRow
             labelKey="cmd.closeAllTabs"
             data="ctx-tab-close-all"
@@ -281,26 +275,35 @@ export function TabBar() {
   );
 }
 
+/**
+ * Same `aria-disabled` rule as `CtxItem` in sidebar.tsx, and for the same reason: 「关闭右侧
+ * 标签」 on the rightmost tab is the row that tells you there is nothing to the right, so it
+ * has to stay in the walk and in the accessibility tree. `disabled` deleted it from both.
+ * The row is also why `onClose` runs *after* the guard — an unavailable row must not dismiss
+ * the menu that is explaining itself.
+ */
 function CtxRow({
   labelKey,
   onClick,
   onClose,
-  disabled,
+  off,
   data,
 }: {
   labelKey: string;
   onClick(): void;
   onClose(): void;
-  disabled?: boolean;
+  off?: boolean;
   data: string;
 }) {
   return (
     <button
       role="menuitem"
       className="menu__row"
-      disabled={disabled}
+      aria-disabled={off || undefined}
+      tabIndex={-1}
       data-testid={data}
       onClick={() => {
+        if (off) return;
         onClose();
         onClick();
       }}

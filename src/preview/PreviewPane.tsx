@@ -28,6 +28,7 @@ import { t } from "../i18n/index.js";
 import { dirname, joinPath } from "../fs/pathUtil.js";
 import { openFile, openFailureIsReported } from "../fs/docs.js";
 import { Icon } from "../panels/icons.js";
+import { usePopupMenu } from "../panels/popupMenu.js";
 import { OUTLINE_FOLLOW_JUMP_SUPPRESS_MS } from "../editor/md/outlineFollow.js";
 import {
   previewPipeline,
@@ -105,30 +106,23 @@ export function PreviewPane({ tabId, docPath, text, view }: PreviewPaneProps) {
 
   // ---- toolbar collapse bands (F-05) ---------------------------------------
   const barRef = useRef<HTMLDivElement>(null);
-  const moreRef = useRef<HTMLDivElement>(null);
   const barWidth = useElementWidth(barRef);
   const band = toolbarBand(barWidth);
   const [moreOpen, setMoreOpen] = useState(false);
 
-  // The popup is dismissed the same way the menu bar's is: any press outside it,
-  // or Escape. It lives inside the 32px bar's `overflow-x: auto` row, so the CSS
-  // makes it escape that box; a stale open menu would otherwise hover the text.
-  useEffect(() => {
-    if (!moreOpen) return;
-    const onDown = (e: MouseEvent) => {
-      const wrap = moreRef.current;
-      if (wrap && !wrap.contains(e.target as Node)) setMoreOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMoreOpen(false);
-    };
-    window.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [moreOpen]);
+  /**
+   * The 「⋯」 popup shares the shell's one popup contract (`panels/popupMenu.ts`): focus
+   * moves into the first row as it opens, ↑/↓ walk and clamp, Home/End jump to the ends,
+   * Escape closes and hands focus back to the 「⋯」, Tab closes and leaves, and a press
+   * anywhere else closes it. The pane used to carry its own three-line version of that —
+   * Escape and click-away, no focus in, no focus back — which is the drift §5.4 exists to
+   * stop. It lives inside the 32px bar's `overflow-x: auto` row, so the CSS releases that
+   * box while the menu is showing; a stale open menu would otherwise hover the text.
+   */
+  const moreMenu = usePopupMenu<HTMLButtonElement>({
+    open: moreOpen,
+    close: () => setMoreOpen(false),
+  });
 
   // Collapsing the bar invalidates the popup: the controls it duplicates are back
   // in the row, so an open menu would show rows that also sit next to it.
@@ -464,12 +458,26 @@ export function PreviewPane({ tabId, docPath, text, view }: PreviewPaneProps) {
       .then(() => useUi.getState().toast({ kind: "success", msg: t("preview.htmlCopied") }));
   };
 
+  /**
+   * The three command rows. They wear the shell's `.menu__row`, which is what gives them the
+   * same hover, the same greyed ink for an unavailable row and the same inset focus ring as
+   * the tree's and the tab strip's popups — the four popups are one widget (see
+   * `panels/popupMenu.ts`), so inventing a second set of row metrics here is the drift §5.4
+   * exists to stop.
+   *
+   * Export and print follow their command's `enabled()` through `aria-disabled`, not the
+   * HTML `disabled` attribute (裁决 18 / FR-nav-03): 「导出 HTML」 is greyed because the
+   * buffer has no name yet, and that reason is the row's whole purpose — a row the keyboard
+   * cannot stop on cannot explain itself. The click guard then keeps the menu open, because
+   * dismissing a menu that just refused to act looks like a dropped press.
+   */
   const copyRow = (
     <button
       key="copy"
       data-testid="preview-copy-html"
-      className="preview-more__row"
+      className="menu__row"
       role="menuitem"
+      tabIndex={-1}
       onClick={() => {
         setMoreOpen(false);
         copyHtml();
@@ -486,10 +494,12 @@ export function PreviewPane({ tabId, docPath, text, view }: PreviewPaneProps) {
     <button
       key="export"
       data-testid="preview-export-html"
-      className="preview-more__row"
+      className="menu__row"
       role="menuitem"
-      disabled={!commands.isEnabled("view.exportHtml")}
+      tabIndex={-1}
+      aria-disabled={!commands.isEnabled("view.exportHtml") || undefined}
       onClick={() => {
+        if (!commands.isEnabled("view.exportHtml")) return;
         setMoreOpen(false);
         void runCommand("view.exportHtml");
       }}
@@ -514,10 +524,12 @@ export function PreviewPane({ tabId, docPath, text, view }: PreviewPaneProps) {
     <button
       key="print"
       data-testid="preview-print"
-      className="preview-more__row"
+      className="menu__row"
       role="menuitem"
-      disabled={!commands.isEnabled("view.printDoc")}
+      tabIndex={-1}
+      aria-disabled={!commands.isEnabled("view.printDoc") || undefined}
       onClick={() => {
+        if (!commands.isEnabled("view.printDoc")) return;
         setMoreOpen(false);
         void runCommand("view.printDoc");
       }}
@@ -530,11 +542,28 @@ export function PreviewPane({ tabId, docPath, text, view }: PreviewPaneProps) {
   );
 
   /**
-   * `name` is what the control is *called* (tooltip + icon-band accessible name),
-   * `text` is what it *shows*. 《01》's sketch and 页面设计稿 artboard 3 both draw the
-   * row as 「[✓] 跟随滚动  [ ] 居中」, so the compact word is the label and the full
-   * 「居中排版」 survives as the tooltip — dropping it from the row must not drop it
-   * from the control.
+   * One switch, drawn for the surface it is on.
+   *
+   * `name` is what the control is *called* (tooltip + accessible name when there is no
+   * visible text), `text` is what it *shows*. 《01》's sketch and 页面设计稿 artboard 3 both
+   * draw the row as 「[✓] 跟随滚动  [ ] 居中」, so the compact word is the label and the full
+   * 「居中排版」 survives as the tooltip — dropping it from the row must not drop it from the
+   * control.
+   *
+   * The two surfaces disagree about state for one reason: ARIA 1.2 lists `menuitem`,
+   * `menuitemcheckbox`, `menuitemradio` and `group` as the Required Owned Elements of `menu`
+   * and marks the role Children Presentational, so `aria-pressed` on a `button` inside a
+   * `menu` is not what a screen reader is told — the checkbox's own `aria-checked` is. Both
+   * surfaces keep the visible tick box (F-05's second channel for SC 1.4.1, 「开启」 having
+   * been a colour change alone), and the popup borrows the shell's `.menu__row` so its
+   * rows are the same 26px-tall, greyed-when-unavailable, inset-ring rows as the tree's and
+   * the tab strip's. The box also borrows `.menu__icon`: it occupies the same gutter, so it
+   * gets the same 8px rather than a second measurement of it.
+   *
+   * There is no `is-on` in the popup. In the bar it is what makes an enabled row read as
+   * switched; in a menu every row is the same ink and the tick plus `aria-checked` carry the
+   * state, which is also why the accent does not leak across a row that is one of four
+   * choices rather than the only control on screen.
    */
   const switchRow = (
     id: "preview-follow" | "preview-narrow",
@@ -543,41 +572,122 @@ export function PreviewPane({ tabId, docPath, text, view }: PreviewPaneProps) {
     on: boolean,
     toggle: () => void,
     withLabel: boolean,
-  ) => (
-    <button
-      data-testid={id}
-      className={"preview-pane__switch" + (on ? " is-on" : "")}
-      aria-pressed={on}
-      title={name}
-      aria-label={withLabel ? undefined : name}
-      onClick={toggle}
-    >
-      {/* F-05: the box is the second channel. Before this, 「开启」 was only a colour
-          change (`color: var(--accent)`), which is SC 1.4.1 single-colour encoding. */}
-      <span className="preview-pane__box" aria-hidden="true" />
-      {withLabel ? text : null}
-    </button>
-  );
+    inMenu: boolean,
+  ) =>
+    inMenu ? (
+      <button
+        className="menu__row"
+        data-testid={id}
+        role="menuitemcheckbox"
+        aria-checked={on}
+        tabIndex={-1}
+        title={name}
+        onClick={() => {
+          // A menu that stays open after its own command has run leaves a stale tick on
+          // screen. The bar's switches obviously close nothing.
+          setMoreOpen(false);
+          toggle();
+        }}
+      >
+        <span className="menu__label">
+          <span className="preview-pane__box menu__icon" aria-hidden="true" />
+          {text}
+        </span>
+      </button>
+    ) : (
+      <button
+        data-testid={id}
+        className={"preview-pane__switch" + (on ? " is-on" : "")}
+        aria-pressed={on}
+        title={name}
+        aria-label={withLabel ? undefined : name}
+        onClick={toggle}
+      >
+        <span className="preview-pane__box" aria-hidden="true" />
+        {withLabel ? text : null}
+      </button>
+    );
 
-  const fontGroup = (
-    <div className="preview-pane__group" data-group="font">
-      <button data-testid="preview-font-minus" title={t("preview.fontMinus")} onClick={() => stepFont(-0.1)}>
-        A−
-      </button>
-      <span className="preview-pane__readout" data-testid="preview-font-scale">
-        {fontPercent(settings.previewFontScale)}%
-      </span>
-      <button data-testid="preview-font-plus" title={t("preview.fontPlus")} onClick={() => stepFont(0.1)}>
-        A+
-      </button>
-    </div>
-  );
+  /**
+   * The 字号步进 group, in the two shapes the band logic needs.
+   *
+   * In the 32px row it is a stepper: `A− 100% A+`, exactly 《02》's artboard 3. In the ⋯
+   * popup the same three parts become three rows of a `role="menu"`, and each has to carry
+   * a role, because ARIA 1.2 makes `group`, `menuitem`, `menuitemcheckbox` and
+   * `menuitemradio` the *required owned elements* of `menu` and marks the role Children
+   * Presentational — a bare `<span>` readout inside a popup is not exposed to assistive
+   * technology at all, so keeping the plain span would silently cost a screen-reader user
+   * the only place the current scale is written down.
+   *
+   * A `menuitem` has to *do* something, which is what decides the middle row: it is not the
+   * number wearing a role, it is 「恢复 100%」 with the number in the row's right column —
+   * the same shape VS Code's 「Reset Zoom」 and Firefox's zoom rows use. Without it,
+   * unwinding four presses of `A−` means counting them, and the popup offers no other way
+   * back. It stays enabled at 100% because the press is then a no-op, not a warning.
+   *
+   * `tabIndex={-1}` is the popup's, not the bar's: APG's focus alternative for a menu is
+   * 「Each item in the menu has `tabindex` set to `-1`」 so that one Tab leaves the popup
+   * instead of walking it, while the bar's controls stay ordinary tab stops.
+   */
+  const fontGroup = (inMenu: boolean) =>
+    inMenu ? (
+      <div className="preview-pane__group" data-group="font" role="group" aria-label={t("preview.fontGroup")}>
+        <button
+          className="menu__row"
+          data-testid="preview-font-minus"
+          role="menuitem"
+          tabIndex={-1}
+          onClick={() => stepFont(-0.1)}
+        >
+          {t("preview.fontMinus")}
+        </button>
+        <button
+          className="menu__row"
+          data-testid="preview-font-scale"
+          role="menuitem"
+          tabIndex={-1}
+          onClick={() => patchSettings({ previewFontScale: 1 })}
+        >
+          {t("preview.fontReset")}
+          <span className="menu__accel">{fontPercent(settings.previewFontScale)}%</span>
+        </button>
+        <button
+          className="menu__row"
+          data-testid="preview-font-plus"
+          role="menuitem"
+          tabIndex={-1}
+          onClick={() => stepFont(0.1)}
+        >
+          {t("preview.fontPlus")}
+        </button>
+      </div>
+    ) : (
+      <div className="preview-pane__group" data-group="font">
+        <button data-testid="preview-font-minus" title={t("preview.fontMinus")} onClick={() => stepFont(-0.1)}>
+          A−
+        </button>
+        <span className="preview-pane__readout" data-testid="preview-font-scale">
+          {fontPercent(settings.previewFontScale)}%
+        </span>
+        <button data-testid="preview-font-plus" title={t("preview.fontPlus")} onClick={() => stepFont(0.1)}>
+          A+
+        </button>
+      </div>
+    );
 
   /**
    * The 32px row draws 《01》's sketch literally — 「[✓] 跟随滚动  [ ] 居中」 — so 居中排版
    * is written short there and spelled out in its tooltip. The popup spells it out too:
    * a menu has room, and an unexplained abbreviation there would repeat what F-05
    * complains about.
+   *
+   * In the popup the two switches are `menuitemcheckbox`, which is what ARIA 1.2's owned
+   * elements list offers for a toggle inside a `menu`; in the bar they are toggle buttons,
+   * where `aria-pressed` is the right state. The visible tick box stays either way — it is
+   * F-05's second channel for SC 1.4.1 and the popup's rows have room to show it next to a
+   * full label. The group is a `role="group"` there, and needs its own name: `group` takes
+   * no name from its contents, so an unlabelled one would leave 「跟随滚动」 and 「居中排版」
+   * floating in the popup with nothing to say which pair they belong to.
    */
   const switchGroup = (inPopup: boolean) => {
     const withLabel = inPopup || band === "wide";
@@ -587,9 +697,14 @@ export function PreviewPane({ tabId, docPath, text, view }: PreviewPaneProps) {
       short: string,
       on: boolean,
       toggle: () => void,
-    ) => switchRow(id, name, inPopup ? name : short, on, toggle, withLabel);
+    ) => switchRow(id, name, inPopup ? name : short, on, toggle, withLabel, inPopup);
     return (
-      <div className="preview-pane__group" data-group="switches">
+      <div
+        className="preview-pane__group"
+        data-group="switches"
+        role={inPopup ? "group" : undefined}
+        aria-label={inPopup ? t("preview.readingGroup") : undefined}
+      >
         {row("preview-follow", t("preview.follow"), t("preview.follow"), settings.previewFollow, () =>
           patchSettings({ previewFollow: !settings.previewFollow }),
         )}
@@ -618,7 +733,7 @@ export function PreviewPane({ tabId, docPath, text, view }: PreviewPaneProps) {
             {t("preview.pane")}
           </span>
         ) : null}
-        {band !== "menu" ? fontGroup : null}
+        {band !== "menu" ? fontGroup(false) : null}
         {band !== "menu" ? switchGroup(false) : null}
         <span className="preview-pane__spacer" />
         {/* F-05: 「已渲染 3/3」 with a label and a unit instead of a bare `0/21`; the
@@ -644,7 +759,13 @@ export function PreviewPane({ tabId, docPath, text, view }: PreviewPaneProps) {
               : `${passStats.rendered + passStats.cached}/${passStats.blocks}`}
           </span>
         ) : null}
-        <div className="preview-pane__more" ref={moreRef}>
+        {/* The 「⋯」 and its popup. `triggerRef` tells the shared popup hook that a press
+            inside the trigger is the toggle, not a click outside (see `popupMenu.ts`); the
+            menu itself carries the hook's `ref`/`onKeyDown`, so this popup and the tree's,
+            the tab strip's and the mobile one all open, walk and close the same way.
+            `aria-label` names it in the same 「X 操作」 register as `ctx.treeMenu` and
+            `ctx.tabMenu`, because `role="menu"` takes no name from its own contents. */}
+        <div className="preview-pane__more">
           <button
             data-testid="preview-more"
             className="preview-pane__more-btn"
@@ -653,16 +774,32 @@ export function PreviewPane({ tabId, docPath, text, view }: PreviewPaneProps) {
             aria-expanded={moreOpen}
             aria-haspopup="menu"
             aria-controls={moreOpen ? "preview-more-menu" : undefined}
+            ref={moreMenu.triggerRef}
             onClick={() => setMoreOpen((v) => !v)}
           >
             <Icon className="ico" kind="dots" />
           </button>
           {moreOpen && (
-            <div className="preview-more" id="preview-more-menu" data-testid="preview-more-menu" role="menu">
-              {band === "menu" ? fontGroup : null}
+            <div
+              className="preview-more"
+              id="preview-more-menu"
+              data-testid="preview-more-menu"
+              role="menu"
+              aria-label={t("preview.menu")}
+              ref={moreMenu.ref}
+              onKeyDown={moreMenu.onKeyDown}
+            >
+              {/* In the menu band the popup *is* the toolbar, so it keeps the bar's two
+                  groups and the divider between them — there expressed as a 1px
+                  `border-left`, here as the `separator` ARIA names for exactly this job
+                  (「a static separator can be used to help visually divide two groups of
+                  menu items in a menu」). The separator is also what keeps the bar's
+                  `.preview-pane__group + .preview-pane__group` rule off: in a column that
+                  border belongs on the other axis. */}
+              {band === "menu" ? fontGroup(true) : null}
+              {band === "menu" ? <div className="menu__sep" role="separator" /> : null}
               {band === "menu" ? switchGroup(true) : null}
-
-              {band === "menu" ? <span className="preview-more__sep" /> : null}
+              {band === "menu" ? <div className="menu__sep" role="separator" /> : null}
               {copyRow}
               {exportRow}
               {printRow}

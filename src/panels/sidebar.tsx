@@ -4,6 +4,8 @@
  * M3: real tree model (fs/tree.ts), extension filtering at every level
  * (FR-file-02), right-click context menu (FR-file-12), watcher refresh
  * (FR-file-11), keyboard navigation.
+ * §5.4: that context menu is a `role="menu"` with a name, a keyboard walk and
+ * `aria-disabled` rows — see panels/popupMenu.ts.
  */
 import { useIsMobile } from "../app/mobileMode";
 import { sidebarDrawer, sidebarWidth, useViewportWidth } from "../app/breakpoints";
@@ -20,6 +22,7 @@ import { SearchPanel } from "./searchPanel.js";
 import { Icon, type IconKind } from "./icons.js";
 import { useQuick } from "../fs/quickOpen.js";
 import { Chord, useChord } from "./chord.js";
+import { usePopupMenu } from "./popupMenu.js";
 import { useRecentDocs } from "../app/recents.js";
 import {
   WELCOME_RECENT_MAX,
@@ -235,16 +238,27 @@ function FilesTreePanel() {
     };
   }, [rootPath]);
 
+  // Escape here only covers the inline rename/create prompt when it is not the focused
+  // element (the input's own handler does the focused case). The popup's Escape moved into
+  // `usePopupMenu`, which also puts focus back where the menu was opened from.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setCtx(null);
-        if (useTree.getState().pendingPrompt) cancelPrompt();
-      }
+      if (e.key === "Escape" && useTree.getState().pendingPrompt) cancelPrompt();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // The popup is a DOM child of the tree, so its rows' keys reach the tree handler below
+  // too; `ctx` is what tells the two apart (same guard as `onTabKeyDown` in tabs.tsx).
+  // One `closeCtx` for both halves: the hook dismisses on Escape / Tab / a press outside,
+  // the rows dismiss themselves after acting — so "the menu closed" cannot mean two things.
+  const closeCtx = () => setCtx(null);
+  const treeMenu = usePopupMenu({
+    open: !!ctx,
+    close: closeCtx,
+    owner: () => listRef.current,
+  });
 
   if (!rootPath)
     return (
@@ -288,7 +302,6 @@ function FilesTreePanel() {
       tabIndex={0}
       onClick={(e) => {
         if (e.target === listRef.current) select(null);
-        setCtx(null);
       }}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -296,6 +309,7 @@ function FilesTreePanel() {
       }}
       onKeyDown={(e) => {
         if (prompt) return; // inline input owns the keys
+        if (ctx) return; // …and so do the popup's rows: the popup is inside this element
         if (!rows.length) return;
         const idx = selected ? rows.findIndex((r) => r.node.path === selected) : -1;
         if (e.key === "ArrowDown") {
@@ -395,29 +409,39 @@ function FilesTreePanel() {
       </div>
 
       {ctx && (
-        <div className="ctxmenu" style={{ left: ctx.x, top: ctx.y }} data-testid="ctxmenu" role="menu">
-          <CtxItem icon="plus" labelKey="ctx.newFile" data="ctx-new-file" onClick={() => void beginNew("newFile")} />
-          <CtxItem icon="folder" labelKey="ctx.newFolder" data="ctx-new-folder" onClick={() => void beginNew("newFolder")} />
-          <div className="menu__sep" />
-          <CtxItem icon="pencil" labelKey="cmd.rename" data="ctx-rename" disabled={!ctx.path} onClick={() => void beginRename(ctx.path ?? undefined)} />
-          <CtxItem icon="trash" labelKey="cmd.remove" data="ctx-remove" disabled={!ctx.path} onClick={() => void removeSelected(ctx.path ?? undefined)} />
-          <div className="menu__sep" />
+        <div
+          ref={treeMenu.ref}
+          className="ctxmenu"
+          style={{ left: ctx.x, top: ctx.y }}
+          data-testid="ctxmenu"
+          role="menu"
+          aria-label={t("ctx.treeMenu")}
+          onKeyDown={treeMenu.onKeyDown}
+        >
+          <CtxItem onClose={closeCtx} icon="plus" labelKey="ctx.newFile" data="ctx-new-file" onClick={() => void beginNew("newFile")} />
+          <CtxItem onClose={closeCtx} icon="folder" labelKey="ctx.newFolder" data="ctx-new-folder" onClick={() => void beginNew("newFolder")} />
+          <div className="menu__sep" role="separator" />
+          <CtxItem onClose={closeCtx} icon="pencil" labelKey="cmd.rename" data="ctx-rename" off={!ctx.path} onClick={() => void beginRename(ctx.path ?? undefined)} />
+          <CtxItem onClose={closeCtx} icon="trash" labelKey="cmd.remove" data="ctx-remove" off={!ctx.path} onClick={() => void removeSelected(ctx.path ?? undefined)} />
+          <div className="menu__sep" role="separator" />
           <CtxItem
+            onClose={closeCtx}
             icon="folder-open"
             labelKey="cmd.revealInFolder"
             data="ctx-reveal"
-            disabled={!ctx.path}
+            off={!ctx.path}
             onClick={() => void revealSelected(ctx.path ?? undefined)}
           />
           <CtxItem
+            onClose={closeCtx}
             icon="copy"
             labelKey="cmd.copyPath"
             data="ctx-copy-path"
-            disabled={!ctx.path}
+            off={!ctx.path}
             onClick={() => void copySelectedPath(ctx.path ?? undefined)}
           />
           {ctx.path && isDirPath(ctx.path) && (
-            <CtxItem icon="folder" labelKey="cmd.openFolder" data="ctx-open-folder" onClick={() => useTree.getState().setRoot(ctx.path)} />
+            <CtxItem onClose={closeCtx} icon="folder" labelKey="cmd.openFolder" data="ctx-open-folder" onClick={() => useTree.getState().setRoot(ctx.path)} />
           )}
         </div>
       )}
@@ -448,21 +472,43 @@ function PromptRow({ depth }: { depth: number }) {
   );
 }
 
+/**
+ * §5.4 「禁用项可聚焦但不可激活」: `off` is an ARIA state, not the HTML attribute. A
+ * native `disabled` button drops out of the walk and out of the accessibility tree, so the
+ * row that explains 「重命名需要先在树上选中一个文件」 disappears exactly when it is the only
+ * clue available — the point 裁决 18 makes about unavailable commands, at menu scale. It
+ * also re-arms the greyed styling that `app.css` keys off `[aria-disabled="true"]`.
+ * `onClose` runs after the guard for the same reason as `CtxRow` in tabs.tsx: a row that
+ * cannot act must not dismiss the menu that is explaining itself.
+ */
 function CtxItem({
   icon,
   labelKey,
   onClick,
-  disabled,
+  onClose,
+  off,
   data,
 }: {
   icon: IconKind;
   labelKey: string;
   onClick(): void;
-  disabled?: boolean;
+  onClose(): void;
+  off?: boolean;
   data: string;
 }) {
   return (
-    <button role="menuitem" className="menu__row" disabled={disabled} data-testid={data} onClick={onClick}>
+    <button
+      role="menuitem"
+      className="menu__row"
+      aria-disabled={off || undefined}
+      tabIndex={-1}
+      data-testid={data}
+      onClick={() => {
+        if (off) return;
+        onClose();
+        onClick();
+      }}
+    >
       <span className="menu__label">
         <Icon className="ico menu__icon" kind={icon} />
         {t(labelKey)}

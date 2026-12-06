@@ -129,7 +129,15 @@ export function EditorArea() {
       onCursor: (line, col) => setCursor(line, col),
     });
     if (cmView) {
-      cmView.focus();
+      // The caret comes to a freshly mounted editor *unless* something else already
+      // claimed it while the document was being read. The gap is real: `openFile` attaches
+      // the view before `bridge().readFile()` resolves, so anything the user opened in
+      // between — a right-click menu, most often — would have its focus taken a few
+      // milliseconds later, leaving a popup on screen whose arrow keys go to the editor.
+      // A click on a tab or a tree row must still end in the editor, so the exception is
+      // deliberately narrow: only the menus §5.4 gives a keyboard to are left alone.
+      const claimed = document.activeElement;
+      if (!claimed?.closest?.('[role="menu"]')) cmView.focus();
       const head = cmView.state.selection.main.head;
       const line = cmView.state.doc.lineAt(head);
       setCursor(line.number, head - line.from + 1);

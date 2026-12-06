@@ -322,6 +322,50 @@ describe("⋯ overflow: the commands the desktop bars own stay reachable", () =>
     fireEvent.mouseDown(screen.getByTestId("mob-toolbar"));
     expect(screen.queryByTestId("mob-more-menu")).toBeNull();
   });
+
+  // §5.4 键盘五键 on the fourth context popup. The row list here is three commands, so the
+  // walk is short — but the point of the shared hook (`panels/popupMenu.ts`) is that a phone
+  // with a bluetooth keyboard gets the same five keys as the desktop's tree, tab strip and
+  // preview 「⋯」, and that is only provable by pressing them here.
+  it("takes focus on the first entry, walks with the arrows and hands back to 「⋯」", async () => {
+    await freshMobile();
+    openTab("a.md");
+    await mount();
+    const more = screen.getByTestId("mob-more");
+    fireEvent.click(more);
+    const menu = screen.getByTestId("mob-more-menu");
+    const rows = within(menu).getAllByRole("menuitem") as HTMLElement[];
+    expect(rows).toHaveLength(3);
+    // APG: 「Each item in the menu has `tabindex` set to `-1`」 — the menu is one Tab stop.
+    expect(rows.every((r) => r.getAttribute("tabindex") === "-1")).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(rows[0]!));
+
+    fireEvent.keyDown(rows[0]!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(rows[1]!);
+    fireEvent.keyDown(rows[1]!, { key: "End" });
+    expect(document.activeElement).toBe(rows[2]!);
+    // 不回绕：末端再按 ↓ 停住，与 menubar 那一支同源同判。
+    fireEvent.keyDown(rows[2]!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(rows[2]!);
+    fireEvent.keyDown(rows[2]!, { key: "Home" });
+    expect(document.activeElement).toBe(rows[0]!);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("mob-more-menu")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(more));
+  });
+
+  it("Tab 离开时把焦点留在 ⋯，下一次 Tab 从工具条继续", async () => {
+    await freshMobile();
+    openTab("a.md");
+    await mount();
+    const more = screen.getByTestId("mob-more");
+    fireEvent.click(more);
+    const rows = within(screen.getByTestId("mob-more-menu")).getAllByRole("menuitem") as HTMLElement[];
+    fireEvent.keyDown(rows[0]!, { key: "Tab" });
+    await waitFor(() => expect(screen.queryByTestId("mob-more-menu")).toBeNull());
+    expect(document.activeElement).toBe(more);
+  });
 });
 
 describe("the guarded helpers back the sheet, not a second set of rules", () => {

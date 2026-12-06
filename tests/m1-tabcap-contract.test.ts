@@ -22,6 +22,8 @@ import treeActionsSrc from "../src/fs/treeActions.ts?raw";
 import searchOpsSrc from "../src/app/searchOps.ts?raw";
 import previewSrc from "../src/preview/PreviewPane.tsx?raw";
 import sidebarSrc from "../src/panels/sidebar.tsx?raw";
+import popupMenuSrc from "../src/panels/popupMenu.ts?raw";
+import mobileToolbarSrc from "../src/panels/mobileToolbar.tsx?raw";
 
 describe("FR-file-03 cap is enforced at every open choke point", () => {
   it("the store's raw closeOthers/closeAll stay off-limits to the tab strip", () => {
@@ -88,9 +90,44 @@ describe("FR-tab-02 actions are real commands, not dead code", () => {
     // closeOtherTabs/closeTabsToRight receive the *anchored* id
     expect(tabsSrc).toMatch(/closeOtherTabs\(ctx\.id\)/);
     expect(tabsSrc).toMatch(/closeTabsToRight\(ctx\.id\)/);
-    // dismissal contract shared with the tree context menu
-    expect(tabsSrc).toMatch(/"Escape"/);
-    expect(tabsSrc).toMatch(/mousedown/);
+    // Dismissal is the shared hook's job (§5.4): Escape and the press-outside surface live
+    // in popupMenu.ts once, for all four context popups. Asserting them *here* used to be
+    // the way this file pinned the contract; asserting their *absence* is what keeps the
+    // consolidation from quietly growing a second copy.
+    expect(tabsSrc).toMatch(/usePopupMenu/);
+    expect(tabsSrc).not.toMatch(/"Escape"/);
+    expect(tabsSrc).not.toMatch(/addEventListener\("mousedown"/);
+    expect(popupMenuSrc).toMatch(/e\.key !== "Escape"/);
+    expect(popupMenuSrc).toMatch(/addEventListener\("mousedown", onDown, true\)/);
+  });
+
+  it("all four context popups share the one dismissal + keyboard hook", () => {
+    // §5.4 gives this app's popups one keyboard contract, and `popupMenu.ts` is where it
+    // lives. Before it, each of these four had its own Escape/mousedown effect and only some
+    // of them took focus at all — the drift this guards against is a fifth popup, or one of
+    // these four growing its copy back.
+    //
+    // The press-outside surface is the tell: a window-capture `mousedown` exists for exactly
+    // one reason, because a popup with no backdrop has to treat the rest of the window as its
+    // dismiss area. Escape is *not* usable as a tell — these files legitimately handle it for
+    // other widgets (the tree's inline prompt, the mobile keyboard blur).
+    for (const [name, src] of [
+      ["tabs.tsx", tabsSrc],
+      ["sidebar.tsx", sidebarSrc],
+      ["PreviewPane.tsx", previewSrc],
+      ["mobileToolbar.tsx", mobileToolbarSrc],
+    ] as const) {
+      expect(src, `${name} must open its popup through usePopupMenu`).toMatch(/usePopupMenu/);
+      expect(src, `${name} must not re-implement the press-outside surface`).not.toMatch(
+        /addEventListener\("mousedown"/,
+      );
+      // Every row walk is the hook's; a popup that wires its own keys is a second contract.
+      expect(src, `${name} must route the popup's keys through the hook`).toMatch(
+        /onKeyDown=\{\w+\.onKeyDown\}/,
+      );
+    }
+    expect(popupMenuSrc).toMatch(/case "Tab"/);
+    expect(popupMenuSrc).toMatch(/case "Home"/);
   });
 });
 

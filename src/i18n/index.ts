@@ -171,6 +171,23 @@ const zh: Dict = {
   "preview.htmlCopied": "已复制预览 HTML",
   "preview.fontPlus": "预览字号 +",
   "preview.fontMinus": "预览字号 −",
+  // The two 「⋯」 group names. A `role="group"` has no supported name of its own, so it
+  // needs an `aria-label` — without one a screen reader announces the four controls with
+  // nothing to say which pair is which. Named as plain noun phrases, the same register as
+  // `status.modeGroup` 「视图模式」.
+  "preview.fontGroup": "预览字号",
+  "preview.readingGroup": "阅读选项",
+  // The popup's middle font row. In the 32px bar the percentage is a passive readout;
+  // inside `role="menu"` every owned child must be a menuitem that *does* something
+  // (ARIA 1.2 Children Presentational), so the number becomes 「恢复 100%」 + the current
+  // scale in the accel column — the Firefox / VS Code 「Reset Zoom」 row shape, which also
+  // makes the only way back from four presses of A− reachable without counting.
+  "preview.fontReset": "恢复 100%",
+  // The 「⋯」 popup's own name. Same 「X 操作」 register as `ctx.treeMenu` 「文件操作」 and
+  // `ctx.tabMenu` 「标签页操作」: the two other popups the shell draws, so all three
+  // announce themselves the same way. `role="menu"` takes no name from its contents, so
+  // without this a reader says only 「菜单」 while the user is four rows deep in it.
+  "preview.menu": "预览操作",
   "preview.linkFailed": "无法打开链接",
   "preview.linkBlocked": "已阻止不安全链接",
   "preview.fileMissing": "找不到文件 {name}",
@@ -276,6 +293,12 @@ const zh: Dict = {
   "tree.truncated": "文件过多，仅显示部分",
   "ctx.newFile": "新建文件…",
   "ctx.newFolder": "新建文件夹…",
+  // §5.4 「aria 状态」: a `role="menu"` has to carry a name (APG: `aria-labelledby` to its
+  // controlling button, or `aria-label`). A right-click menu has no button to point at, so
+  // the name is the object it operates on — the same reading order as the menu bar's
+  // 「文件」/「编辑」 headings, and the only thing a screen reader announces before the rows.
+  "ctx.treeMenu": "文件操作",
+  "ctx.tabMenu": "标签页操作",
   // M8 FR-set-01: settings panel
   "settings.title": "设置",
   "settings.searchPlaceholder": "搜索设置项…",
@@ -531,6 +554,10 @@ const en: Dict = {
   "preview.htmlCopied": "Preview HTML copied",
   "preview.fontPlus": "Preview font +",
   "preview.fontMinus": "Preview font −",
+  "preview.fontGroup": "Preview font size",
+  "preview.readingGroup": "Reading options",
+  "preview.fontReset": "Reset to 100%",
+  "preview.menu": "Preview actions",
   "preview.linkFailed": "Cannot open link",
   "preview.linkBlocked": "Unsafe link blocked",
   "preview.fileMissing": "File not found: {name}",
@@ -628,6 +655,8 @@ const en: Dict = {
   "tree.truncated": "Too many files — showing only part of them",
   "ctx.newFile": "New file…",
   "ctx.newFolder": "New folder…",
+  "ctx.treeMenu": "File actions",
+  "ctx.tabMenu": "Tab actions",
   // M6: find bar + global search panel
   "find.placeholder": "Find",
   "find.replacePlaceholder": "Replace",

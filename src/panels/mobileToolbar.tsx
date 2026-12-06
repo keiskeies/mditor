@@ -19,7 +19,7 @@
  * `--drawer-top` already assumes, and the 44px hit box is deliberately larger than the
  * 40px visual box (§6 「视觉 38–40px，实际热区 44×44」).
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useIsMobile } from "../app/mobileMode";
 import { useTabs, useUi, useMode } from "../app/stores";
 import { t } from "../i18n";
@@ -28,6 +28,7 @@ import { Icon } from "./icons.js";
 import { Chord } from "./chord.js";
 import { MOB_CSS_VARS, MOB_ICON_PX, tabSwitcherEnabled } from "./mobileLayout.js";
 import { MobileTabSheet } from "./mobileTabSheet.js";
+import { usePopupMenu } from "./popupMenu.js";
 
 /** §6 「设置/导出/查找收进 ⋯」 — the desktop chrome these normally live in is hidden. */
 const OVERFLOW_CMDS = ["find.inDoc", "view.settings", "view.exportHtml"] as const;
@@ -40,7 +41,6 @@ export function MobileToolbar() {
   const sidebarOpen = useUi((s) => s.sidebarOpen);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  const moreRef = useRef<HTMLDivElement>(null);
 
   // Mobile keyboard safety: tap the toolbar to move focus away from the editor
   // so the keyboard closes before the toolbar action executes.
@@ -56,21 +56,12 @@ export function MobileToolbar() {
     return () => document.removeEventListener("keydown", onKeydown, true);
   }, [isMobile]);
 
-  // The overflow menu has no backdrop of its own, so "click anywhere else" is what
-  // closes it — a menu that only closes on its own button traps the bar.
-  useEffect(() => {
-    if (!moreOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (!moreRef.current?.contains(e.target as Node)) setMoreOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMoreOpen(false);
-    window.addEventListener("mousedown", onDown, true);
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      window.removeEventListener("mousedown", onDown, true);
-      window.removeEventListener("keydown", onKey, true);
-    };
-  }, [moreOpen]);
+  // The overflow menu is the fourth context popup in this app, and §5.4's keyboard contract
+  // is one contract: `usePopupMenu` owns Escape, the press-outside surface, the first-row
+  // focus and the arrow walk for it, exactly as for the tree's, the tab strip's and the
+  // preview's. The local Escape + mousedown effects this replaces were the copy that had no
+  // focus hand-back and no arrow keys in it.
+  const moreMenu = usePopupMenu<HTMLButtonElement>({ open: moreOpen, close: () => setMoreOpen(false) });
 
   if (!isMobile) return null;
 
@@ -154,11 +145,12 @@ export function MobileToolbar() {
         </button>
 
         {/* Overflow: 查找 / 设置 / 导出 HTML */}
-        <div className="mob-toolbar__more" ref={moreRef} data-testid="mob-more-wrap">
+        <div className="mob-toolbar__more" data-testid="mob-more-wrap">
           <button
             type="button"
             className="mob-toolbar__btn"
             data-testid="mob-more"
+            ref={moreMenu.triggerRef}
             onClick={() => setMoreOpen((v) => !v)}
             aria-haspopup="menu"
             aria-expanded={moreOpen}
@@ -168,7 +160,14 @@ export function MobileToolbar() {
             <Icon kind="dots" size={MOB_ICON_PX} />
           </button>
           {moreOpen && (
-            <div className="mob-menu" role="menu" aria-label={t("mob.more")} data-testid="mob-more-menu">
+            <div
+              className="mob-menu"
+              role="menu"
+              aria-label={t("mob.more")}
+              data-testid="mob-more-menu"
+              ref={moreMenu.ref}
+              onKeyDown={moreMenu.onKeyDown}
+            >
               {OVERFLOW_CMDS.map((id) => {
                 const on = commands.isEnabled(id);
                 return (
@@ -177,6 +176,9 @@ export function MobileToolbar() {
                     type="button"
                     role="menuitem"
                     className="mob-menu__item"
+                    // §5.4 / APG: a menu is one Tab stop, so its rows stay out of the tab
+                    // sequence and the hook's arrow walk is the only way through them.
+                    tabIndex={-1}
                     data-cmd={id}
                     data-enabled={on ? "1" : "0"}
                     aria-disabled={!on}

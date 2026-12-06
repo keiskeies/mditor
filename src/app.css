@@ -67,7 +67,17 @@
   padding: 4px 0;
   z-index: 40;
 }
-.menu__row {
+/* The preview toolbar's 「⋯」 popup is a DOM descendant of `.preview-pane__bar`, and
+   preview.css's `.preview-pane__bar button` chip metrics — `padding: 0 6px`, the 24px
+   box, `border-radius: 4px` — are (0,1,1) and outrank this rule's (0,1,0). Inheriting
+   the bar's ink is subtler still: every other popup in the app takes `--fg` from body
+   through a container that states no colour (`.menu`, `.ctxmenu`), while the bar states
+   `--fg-dim` on itself, so the rows read as disabled chips, not menu rows. The twin
+   raises the rows back to shell metrics wherever the two files disagree; it names the
+   bar rather than `.preview-more` because the leak is the bar's, and a future popup
+   hung off another (0,1,1) container gets the same answer for free. */
+.menu__row,
+.preview-pane__bar .menu__row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -75,6 +85,14 @@
   width: 100%;
   padding: 5px 14px;
   text-align: left;
+  color: var(--fg);
+  min-height: 0;
+  min-width: 0;
+  /* B64's `white-space: nowrap` is a 32px-row rule — the bar has no height to grow into,
+     which is why a squeezed 「跟随滚动」 stacked one glyph per line. A menu row can grow,
+     so it takes the initial value back: with the popup's shrink-to-fit width capped by
+     the pane, nowrap would strand a long label past the popup's own edge. */
+  white-space: normal;
 }
 /* FR-nav: an unavailable row is `aria-disabled`, not HTML-disabled, so the attribute
    selector is what carries the affordance (see `itemRows` in menuBar.tsx for the two

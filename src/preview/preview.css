@@ -61,7 +61,12 @@
   flex: 0 0 auto;
   white-space: nowrap;
 }
-.preview-pane__bar button:hover {
+/* 裁决 18 / §5.4: an unavailable row is `aria-disabled`, not HTML-disabled, so it stays a
+   focus stop — and a row that brightens its ink to `--fg` under the cursor says the
+   opposite. `.menu__row:hover:not([aria-disabled="true"])` in app.css already declines to
+   paint it; the guard is needed *here* too because this rule is (0,2,1) and would otherwise
+   outrank `.menu__row[aria-disabled="true"]` (0,2,0) on exactly the hover where it matters. */
+.preview-pane__bar button:hover:not([aria-disabled="true"]) {
   background: var(--bg-hover);
   color: var(--fg);
 }
@@ -121,11 +126,13 @@
   border-radius: 3px;
   position: relative;
 }
-.preview-pane__switch.is-on .preview-pane__box {
+.preview-pane__switch.is-on .preview-pane__box,
+.preview-more [aria-checked="true"] .preview-pane__box {
   background: var(--accent);
   border-color: var(--accent);
 }
-.preview-pane__switch.is-on .preview-pane__box::after {
+.preview-pane__switch.is-on .preview-pane__box::after,
+.preview-more [aria-checked="true"] .preview-pane__box::after {
   content: "";
   position: absolute;
   left: 3px;
@@ -142,6 +149,13 @@
   position: relative;
   flex: 0 0 auto;
 }
+/* The popup is the shell's menu, hung off a 32px toolbar — so it takes the menu's type
+   size and container padding rather than the toolbar's. `.preview-pane__bar` is
+   `calc(var(--ui-font-size) - 1px)` for its chips; inheriting that here would make these
+   rows 1px shorter than the tree's, the tab strip's and the menu bar's rows, which is the
+   §5.4 drift this slice exists to remove. `padding: 4px` is `.ctxmenu`'s (app.css): both
+   are free-floating rounded boxes with a 1px edge, and the rows are flush against each
+   other inside them, so no row gap is stated at all. */
 .preview-more {
   position: absolute;
   top: calc(100% + 2px);
@@ -150,23 +164,36 @@
   min-width: 200px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
   padding: 4px;
+  font-size: var(--ui-font-size);
   background: var(--bg-side);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
 }
-.preview-more__row {
-  text-align: left;
+/* The bar draws a 1px chip radius on every button it contains, and the popup is inside the
+   bar in the DOM — so the rule reaches these rows too (see app.css's
+   `.menu__row, .preview-pane__bar .menu__row`, which raises the rows back to the shell's
+   metrics for everything it states). A row here is a full-width band whose hover highlight
+   has to meet the popup's edge, exactly like `.ctxmenu`'s, so it keeps no radius. */
+.preview-more .menu__row {
+  border-radius: 0;
 }
+/* Inside the popup a group is a name, not a layout: ARIA 1.2 lets a `menu` own
+   `group → menuitemcheckbox` precisely so the pair can stay labelled, and every row of a
+   menu is one item tall. The horizontal chip layout (and the vertical `border-left` the
+   bar puts between two groups, which belongs to the other axis here) is therefore
+   released; 《01》's sketch keeps the divider between the two groups, which is what the
+   `role="separator"` rows draw instead. */
 .preview-more .preview-pane__group {
-  justify-content: flex-start;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
 }
-.preview-more__sep {
-  height: 1px;
-  background: var(--border);
-  margin: 2px 4px;
+.preview-more .preview-pane__group + .preview-pane__group {
+  border-left: 0;
+  margin-left: 0;
+  padding-left: 0;
 }
 /* B64: `.preview-pane__spacer` was rendered with no CSS rule at all, so the stats
    badge never reached the right end of the bar. A flexible spacer puts it there when

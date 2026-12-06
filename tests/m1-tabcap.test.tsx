@@ -40,8 +40,9 @@ function warnToasts(): string[] {
   return useUi.getState().toasts.filter((x) => x.kind === "warn").map((x) => x.msg);
 }
 
-/** Is a menubar row marked unavailable? `aria-disabled`, never `.disabled`: see the
- * 文件-menu test for why the menubar keeps unavailable rows focusable. */
+/** Is a menu row marked unavailable? `aria-disabled`, never `.disabled`: see the
+ * 文件-menu test for why unavailable rows stay focusable (APG + 裁决 18) — the same
+ * rule now covers the tab strip's and the tree's popups. */
 function menuRowOff(testId: string): boolean {
   return screen.getByTestId(testId).getAttribute("aria-disabled") === "true";
 }
@@ -313,14 +314,17 @@ describe("FR-tab-02 tab context menu", () => {
     expect(useTabs.getState().activeId).toBe(a);
   });
 
-  it("关闭右侧标签 of the rightmost tab is a disabled no-op, and the menu is dismissed by Escape", async () => {
+  it("关闭右侧标签 of the rightmost tab is an unavailable no-op, and the menu is dismissed by Escape", async () => {
     render(<App />);
     await screen.findByTestId("app-shell");
     const a = await mk("/Root/f1.md");
     const c = await mk("/Root/f2.md");
     const menu = await openCtxMenu(c);
-    expect(within(menu).getByTestId("ctx-tab-close-right")).toBeDisabled();
-    expect(within(menu).getByTestId("ctx-tab-close-others")).toBeEnabled();
+    expect(within(menu).getByTestId("ctx-tab-close-right").getAttribute("aria-disabled")).toBe("true");
+    expect(within(menu).getByTestId("ctx-tab-close-others").getAttribute("aria-disabled")).toBeNull();
+    // 裁决 18: the greyed row explains itself, so it stays a focus stop — the HTML attribute
+    // would delete it from both the tab order and the accessibility tree.
+    expect((within(menu).getByTestId("ctx-tab-close-right") as HTMLButtonElement).disabled).toBe(false);
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("tab-ctxmenu")).not.toBeInTheDocument());
     expect(paths()).toEqual(["/Root/f1.md", "/Root/f2.md"]);

@@ -103,8 +103,11 @@ describe("M3 sidebar tree in the app shell", () => {
     const tree = screen.getByTestId("tree");
     fireEvent.contextMenu(tree);
     const menu = await screen.findByTestId("ctxmenu");
-    // no selection: rename/remove are disabled, create is enabled
-    expect((within(menu).getByTestId("ctx-rename") as HTMLButtonElement).disabled).toBe(true);
+    // 裁决 18: with nothing selected, 「重命名」 explains why it is greyed, so it stays a
+    // focus stop — the HTML attribute would delete it from the walk the popup's own hook runs.
+    expect(within(menu).getByTestId("ctx-rename").getAttribute("aria-disabled")).toBe("true");
+    expect((within(menu).getByTestId("ctx-rename") as HTMLButtonElement).disabled).toBe(false);
+    expect(within(menu).getByTestId("ctx-new-file").getAttribute("aria-disabled")).toBeNull();
     fireEvent.click(within(menu).getByTestId("ctx-new-file"));
     const input = await screen.findByTestId("inline-prompt-input");
     fireEvent.change(input, { target: { value: "fresh.md" } });

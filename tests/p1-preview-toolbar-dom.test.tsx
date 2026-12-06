@@ -252,7 +252,7 @@ describe("F-05 ⋯ popup: rows, roles, and dismissal", () => {
 /* ------------------------------------------------------------------ */
 
 describe("F-05 导出 HTML row follows the command's enabled()", () => {
-  it("is disabled for an untitled buffer (FR-nav-06)", async () => {
+  it("is marked unavailable for an untitled buffer (FR-nav-06)", async () => {
     // Its own mount: the row mirrors the *active* tab, so the untitled buffer has to be
     // the document the pane is showing (`enabled: () => active tab has a path`).
     render(<App />);
@@ -264,11 +264,18 @@ describe("F-05 导出 HTML row follows the command's enabled()", () => {
     // anti-vacuity: the row is only interesting if the command really is unavailable
     expect(commands.isEnabled("view.exportHtml")).toBe(false);
     fireEvent.click(screen.getByTestId("preview-more"));
-    expect((screen.getByTestId("preview-export-html") as HTMLButtonElement).disabled).toBe(true);
+    // 裁决 18 / FR-nav-03: the greyed 「导出 HTML」 explains *why* it is greyed, so it stays a
+    // focus stop — `aria-disabled`, never the HTML attribute, exactly as the menu bar, the
+    // tree's and the tab strip's popups mark theirs. `.disabled` would delete the row from
+    // the walk this popup's own hook performs.
+    const exportRow = screen.getByTestId("preview-export-html");
+    expect(exportRow.getAttribute("aria-disabled")).toBe("true");
+    expect((exportRow as HTMLButtonElement).disabled).toBe(false);
+    expect(exportRow.getAttribute("tabindex")).toBe("-1");
     // …and 复制 HTML stays live: an untitled buffer still has markup worth copying.
-    expect((screen.getByTestId("preview-copy-html") as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByTestId("preview-copy-html").getAttribute("aria-disabled")).toBeNull();
     // …and so does 打印 / PDF: it writes no file, so it has no name to invent (F-18).
-    expect((screen.getByTestId("preview-print") as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByTestId("preview-print").getAttribute("aria-disabled")).toBeNull();
   });
 });
 
