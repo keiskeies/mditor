@@ -260,7 +260,7 @@ describe("§5.4 预览「⋯」：常驻触发者的开合与归还", () => {
     expect(screen.getByTestId("preview-more-menu")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("preview-more"));
     await waitFor(() => expect(screen.queryByTestId("preview-more-menu")).not.toBeInTheDocument());
-    expect(screen.getByTestId("preview-toolbar").getAttribute("data-more")).toBe("closed");
+    expect(screen.getByTestId("preview-more").getAttribute("aria-expanded")).toBe("false");
   });
 
   it("点预览正文关闭弹层；执行型命令行按下也关闭", async () => {

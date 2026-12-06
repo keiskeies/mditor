@@ -114,7 +114,7 @@ describe("F-05 wide band: labelled groups in a single 32px row", () => {
     await mountSplit();
     const bar = screen.getByTestId("preview-toolbar");
     expect(bar.getAttribute("data-band")).toBe("wide");
-    expect(bar.getAttribute("data-more")).toBe("closed");
+    expect(within(bar).getByTestId("preview-more").getAttribute("aria-expanded")).toBe("false");
   });
 
   it("renders the 《02》 artboard-3 row: 预览 · A− 100% A+ · switches", async () => {
@@ -214,7 +214,6 @@ describe("F-05 ⋯ popup: rows, roles, and dismissal", () => {
     ]);
     expect(screen.getByTestId("preview-more").getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByTestId("preview-more").getAttribute("aria-controls")).toBe("preview-more-menu");
-    expect(screen.getByTestId("preview-toolbar").getAttribute("data-more")).toBe("open");
     // In the wide band the popup is not a copy of the bar; below 320px it becomes one.
     expect(within(menu).queryByTestId("preview-follow")).toBeNull();
   });
@@ -243,7 +242,19 @@ describe("F-05 ⋯ popup: rows, roles, and dismissal", () => {
     expect(screen.getByTestId("preview-more-menu")).toBeTruthy();
     fireEvent.click(screen.getByTestId("preview-more"));
     expect(screen.queryByTestId("preview-more-menu")).toBeNull();
-    expect(screen.getByTestId("preview-toolbar").getAttribute("data-more")).toBe("closed");
+  });
+
+  it("closes on a scroll, because a fixed popup does not travel with the bar", () => {
+    // `.preview-more` is placed in viewport coordinates, so the first scroll of the pane would
+    // otherwise leave the menu pointing at nothing. The listener is on the capture phase, which
+    // is what lets an inner container's scroll — the bar's own sideways overflow, the doc body —
+    // reach it without the component threading an `onScroll` through three elements.
+    openMenu();
+    // No `bubbles`: a real scroll event does not bubble, which is exactly why the hook listens
+    // in the capture phase. Dispatching a bubbling one here would pass either way and prove
+    // nothing about that choice.
+    fireEvent.scroll(screen.getByTestId("preview-doc"));
+    expect(screen.queryByTestId("preview-more-menu")).toBeNull();
   });
 });
 

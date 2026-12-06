@@ -29,6 +29,7 @@ import { dirname, joinPath } from "../fs/pathUtil.js";
 import { openFile, openFailureIsReported } from "../fs/docs.js";
 import { Icon } from "../panels/icons.js";
 import { usePopupMenu } from "../panels/popupMenu.js";
+import { useAnchoredPopupPosition } from "../panels/popupPlacement.js";
 import { OUTLINE_FOLLOW_JUMP_SUPPRESS_MS } from "../editor/md/outlineFollow.js";
 import {
   previewPipeline,
@@ -116,10 +117,23 @@ export function PreviewPane({ tabId, docPath, text, view }: PreviewPaneProps) {
    * Escape closes and hands focus back to the 「⋯」, Tab closes and leaves, and a press
    * anywhere else closes it. The pane used to carry its own three-line version of that —
    * Escape and click-away, no focus in, no focus back — which is the drift §5.4 exists to
-   * stop. It lives inside the 32px bar's `overflow-x: auto` row, so the CSS releases that
-   * box while the menu is showing; a stale open menu would otherwise hover the text.
+   * stop.
+   *
+   * `popupPlacement.ts` puts the menu in the viewport rather than at whatever the CSS anchor
+   * happens to produce. In the menu band this popup is the whole toolbar — 8 rows and 2
+   * separators, about 250px at the 13px UI size — hung from a bar whose bottom edge sits at
+   * ~95px, while the window's floor is 360px high (`tauri.conf.json`). That leaves ~260px below
+   * the trigger, so the menu fits only while the font metrics give 28px rows; a face with a taller
+   * `normal` line-height pushes it past the bottom edge, where it used to hang off the window with
+   * no scrollbar. Now it clamps to the floor and becomes its own scroll box. It closes on scroll,
+   * which replaces the released-overflow trick the popup used to need as a child of the bar's
+   * `overflow-x: auto` row — as a `fixed` popup it is outside that box altogether.
    */
   const moreMenu = usePopupMenu<HTMLButtonElement>({
+    open: moreOpen,
+    close: () => setMoreOpen(false),
+  });
+  const moreMenuStyle = useAnchoredPopupPosition(moreMenu.ref, moreMenu.triggerRef, {
     open: moreOpen,
     close: () => setMoreOpen(false),
   });
@@ -721,7 +735,6 @@ export function PreviewPane({ tabId, docPath, text, view }: PreviewPaneProps) {
         className="preview-pane__bar"
         data-testid="preview-toolbar"
         data-band={band}
-        data-more={moreOpen ? "open" : "closed"}
         ref={barRef}
       >
         {/* F-05 (§3.2): 32px bar in named groups — 字号步进 / 开关 / 更多. Which groups
@@ -787,6 +800,7 @@ export function PreviewPane({ tabId, docPath, text, view }: PreviewPaneProps) {
               role="menu"
               aria-label={t("preview.menu")}
               ref={moreMenu.ref}
+              style={moreMenuStyle}
               onKeyDown={moreMenu.onKeyDown}
             >
               {/* In the menu band the popup *is* the toolbar, so it keeps the bar's two

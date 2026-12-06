@@ -74,13 +74,14 @@
   color: var(--accent);
 }
 /* F-05 (§3.2 / 页面设计稿 artboard 3): 「⋯」 hangs a popup off a 32px row that is itself
-   a horizontal scroll container. An open menu must not be clipped by that container,
-   so the overflow is released while it is showing — the same trade the menu bar makes
-   (`.menu` in app.css). The band markup already puts every control inside the row at
-   that width, so nothing is lost by not scrolling for the moment. */
-.preview-pane__bar[data-more="open"] {
-  overflow: visible;
-}
+   a horizontal scroll container. It used to be a DOM child of that container, and this rule
+   released the bar's overflow while the menu was showing (「data-more="open"」) so the row
+   would not clip it. `.preview-more` is `position: fixed` now — taken out of the scroll
+   container's clipping box entirely, which is also what lets `popupPlacement.ts` place it in
+   viewport coordinates — so the escape hatch is gone rather than kept "just in case": a
+   second, contradicting `overflow` on this rule would undo the `overflow-x: auto` B64 needs
+   the moment someone widened the selector. A scroll now closes the popup instead
+   (`useAnchoredPopupPosition`), which is what native menus do when their anchor leaves. */
 /* The group is the unit the band logic moves: `flex: 0 0 auto` because a shrunken
    group re-creates B64 (CJK labels have no break opportunity, so a squeezed
    「跟随滚动」 stacked one glyph per line). The 1px rule is the visual group separator
@@ -143,10 +144,11 @@
   border-width: 0 1.5px 1.5px 0;
   transform: rotate(45deg);
 }
-/* 「⋯」 and its popup. `.preview-pane__more` is the positioning context so the menu
-   opens under the button, right-aligned to the end of the bar. */
+/* 「⋯」 and its popup. The wrapper keeps no positioning role any more — `.preview-more` is
+   `fixed`, so `popupPlacement.ts` reads this element's rect and writes the popup's viewport
+   coordinates onto it. It stays a wrapper because the bar's `overflow-x: auto` (B64) still
+   needs a `flex: 0 0 auto` box to hold the button at its own width. */
 .preview-pane__more {
-  position: relative;
   flex: 0 0 auto;
 }
 /* The popup is the shell's menu, hung off a 32px toolbar — so it takes the menu's type
@@ -155,12 +157,18 @@
    rows 1px shorter than the tree's, the tab strip's and the menu bar's rows, which is the
    §5.4 drift this slice exists to remove. `padding: 4px` is `.ctxmenu`'s (app.css): both
    are free-floating rounded boxes with a 1px edge, and the rows are flush against each
-   other inside them, so no row gap is stated at all. */
+   other inside them, so no row gap is stated at all.
+   `position: fixed` and no `top`/`right`: the menu is placed in viewport coordinates by
+   `popupPlacement.ts`, the same space `.ctxmenu` already lives in, so the two right-click
+   menus and this one share one placement function instead of one per coordinate space. The
+   element is deliberately *not* anchored in CSS — a `top` here would be a second opinion
+   about where the menu goes, and the two would disagree the moment the popup did not fit
+   below its trigger. An unplaced popup (the render before the layout effect measures it)
+   therefore sits at the viewport origin for one frame that is never painted, rather than
+   being drawn at a stale anchor and nudged. */
 .preview-more {
-  position: absolute;
-  top: calc(100% + 2px);
-  right: 0;
-  z-index: 40;
+  position: fixed;
+  z-index: 90;
   min-width: 200px;
   display: flex;
   flex-direction: column;

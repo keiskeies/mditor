@@ -23,6 +23,7 @@ import { Icon, type IconKind } from "./icons.js";
 import { useQuick } from "../fs/quickOpen.js";
 import { Chord, useChord } from "./chord.js";
 import { usePopupMenu } from "./popupMenu.js";
+import { useCursorPopupPosition } from "./popupPlacement.js";
 import { useRecentDocs } from "../app/recents.js";
 import {
   WELCOME_RECENT_MAX,
@@ -259,6 +260,15 @@ function FilesTreePanel() {
     close: closeCtx,
     owner: () => listRef.current,
   });
+  // §5.4's other half. This popup used to place itself at the raw cursor with *neither* axis
+  // constrained, and the tree is the one surface in the shell that is both tall and scrollable
+  // — so right-clicking the last rows put 「删除」 below the window's bottom edge, unreachable
+  // and unfocusable, on the file the user had just aimed at.
+  const treeMenuStyle = useCursorPopupPosition(treeMenu.ref, {
+    open: !!ctx,
+    x: ctx?.x ?? 0,
+    y: ctx?.y ?? 0,
+  });
 
   if (!rootPath)
     return (
@@ -412,7 +422,7 @@ function FilesTreePanel() {
         <div
           ref={treeMenu.ref}
           className="ctxmenu"
-          style={{ left: ctx.x, top: ctx.y }}
+          style={treeMenuStyle}
           data-testid="ctxmenu"
           role="menu"
           aria-label={t("ctx.treeMenu")}

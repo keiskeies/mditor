@@ -4,6 +4,7 @@ import { closeTab, closeAllTabs, closeOtherTabs, closeTabsToRight } from "../fs/
 import { TAB_DRAG_TYPE } from "../editor/frEd11Model.js";
 import { Icon } from "./icons.js";
 import { usePopupMenu } from "./popupMenu.js";
+import { useCursorPopupPosition } from "./popupPlacement.js";
 import { t } from "../i18n/index.js";
 
 /** FR-tab-01 tabbar with dirty dot, close button, middle-click close, overflow scroll.
@@ -45,6 +46,15 @@ export function TabBar() {
     open: !!ctx,
     close: () => setCtx(null),
     owner: () => (ctx ? document.getElementById(`tab-btn-${ctx.id}`) : null),
+  });
+  // §5.4's other half: the menu has to stay in the window it was opened in. The right-click
+  // row of a tab strip sitting at the top of the screen is fine vertically, but the strip is at
+  // the *right* of nothing — a right-click near its end used to hang a 210px menu off the
+  // window's right edge, clamped only on the left.
+  const tabMenuStyle = useCursorPopupPosition(tabMenu.ref, {
+    open: !!ctx,
+    x: ctx?.x ?? 0,
+    y: ctx?.y ?? 0,
   });
   // FR-tab-01 拖拽换序: the id in flight and the index being hovered (the drop
   // marker). Local, not the store, because a drag released outside the strip must
@@ -234,9 +244,9 @@ export function TabBar() {
       </div>
       {ctx && (
         <div
-          className="ctxmenu ctxmenu--tabs"
+          className="ctxmenu"
           ref={tabMenu.ref}
-          style={{ left: Math.min(ctx.x, window.innerWidth - 220), top: ctx.y }}
+          style={tabMenuStyle}
           data-testid="tab-ctxmenu"
           role="menu"
           aria-label={t("ctx.tabMenu")}

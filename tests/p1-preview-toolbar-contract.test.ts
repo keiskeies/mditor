@@ -180,11 +180,15 @@ describe("F-05 grouping styles ship in preview.css", () => {
     expect(docBarHeight).toBe(32);
   });
 
-  it("releases the horizontal overflow while the ⋯ popup is open", () => {
-    // The bar is `overflow-x: auto` (B64), which would clip an open popup. The
-    // component publishes `data-more="open"`, so the escape hatch is addressable.
+  it("keeps the bar's horizontal overflow, because the popup no longer needs it released", () => {
+    // The escape hatch used to be `.preview-pane__bar[data-more="open"] { overflow: visible }`,
+    // needed while the popup was a child of this scroll container. `.preview-more` is `fixed`
+    // now — outside the clipping box — so the hatch is gone, and the B64 scroll has nothing left
+    // to contradict it. This asserts the *absence*: a re-added hatch would silently re-clip the
+    // row's own controls at the narrowest band.
     expect(decl(".preview-pane__bar", "overflow-x")).toBe("auto");
-    expect(decl('.preview-pane__bar[data-more="open"]', "overflow")).toBe("visible");
+    expect(decl(".preview-pane__bar", "overflow-y")).toBe("hidden");
+    expect(PREVIEW_CSS).not.toMatch(/\[data-more="open"\]/);
   });
 
   it("makes a group a fixed-size box, so a CJK label can never stack", () => {
@@ -205,11 +209,14 @@ describe("F-05 grouping styles ship in preview.css", () => {
     expect(PREVIEW_CSS).toMatch(/\.preview-pane__switch\s*\{[^}]*align-items:\s*center/);
   });
 
-  it("hangs the popup off the ⋯ wrapper like the menu bar does", () => {
-    expect(decl(".preview-pane__more", "position")).toBe("relative");
-    expect(decl(".preview-more", "position")).toBe("absolute");
-    expect(decl(".preview-more", "right")).toBe("0");
+  it("leaves the popup's position to the placement module, not to CSS", () => {
+    // `popupPlacement.ts` writes viewport coordinates onto the element, so the sheet states only
+    // that the popup floats and how it looks. A `top`/`right` here would be a second authority
+    // over where the menu goes, and the two disagree the moment the popup must flip above the ⋯.
+    expect(decl(".preview-more", "position")).toBe("fixed");
+    expect(decl(".preview-pane__more", "position")).toBeUndefined();
     expect(Number(decl(".preview-more", "z-index"))).toBeGreaterThanOrEqual(40);
+    expect(PREVIEW_CSS).not.toMatch(/\.preview-more\s*\{[^}]*\b(top|right|bottom|left):/);
   });
 });
 
