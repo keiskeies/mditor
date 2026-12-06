@@ -1,0 +1,691 @@
+/**
+ * PreviewPane — the right half of Split mode (§6.3, FR-mode-07, FR-pv-01..06).
+ *
+ * Follow-scroll wiring note (B66 / v1.0.28): the live `EditorView` lives in
+ * EditorArea's React state and is re-created (a brand-new `scrollDOM`) whenever
+ * the tab switches or the pane remounts. The mount effect below binds SyncScroll
+ * exactly once, so after a re-attach it would hold a detached `scrollDOM` and the
+ * preview would silently stop following the editor. To keep follow alive we take
+ * the `view` as a prop and re-bind through the `[view]`-keyed effect at the end of
+ * this file: when the EditorView identity changes, SyncScroll is re-bound against
+ * the *current* scroller and the remeasure listener is re-attached.
+ *
+ * Mounts the block container into the render pipeline, wires sync-scroll
+ * against the active editor session, and owns the in-preview interactions:
+ * task checkbox write-back through the editor undo stack, external links via
+ * bridge.openExternal, in-doc anchor jumps, relative-file links, and outline
+ * anchor jumps (§7.4.2). The toolbar carries the FR-mode-07 preview actions.
+ */
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { EditorView } from "@codemirror/view";
+import { bridge } from "../bridge/index.js";
+import { useSettings } from "../app/settings.js";
+import { useUi, useOutline } from "../app/stores.js";
+import { commands, runCommand } from "../app/commands.js";
+import { useElementWidth } from "../app/breakpoints.js";
+import { editorSessions } from "../editor/sessions.js";
+import { t } from "../i18n/index.js";
+import { dirname, joinPath } from "../fs/pathUtil.js";
+import { openFile, openFailureIsReported } from "../fs/docs.js";
+import { Icon } from "../panels/icons.js";
+import { OUTLINE_FOLLOW_JUMP_SUPPRESS_MS } from "../editor/md/outlineFollow.js";
+import {
+  previewPipeline,
+  VIRTUAL_THRESHOLD_CHARS,
+  type PipelineStats,
+  type VirtualWindow,
+} from "./pipeline.js";
+import { visibleLineWindow, viewportLines, windowNeedsUpdate } from "./visibleLines.js";
+import { PREVIEW_STYLE } from "./previewLayout.js";
+import { fontPercent, toolbarBand } from "./previewToolbarLayout.js";
+import {
+  SyncScroll,
+  onGotoAnchor,
+  offsetInScroll,
+  type AnchorSource,
+} from "./syncheight.js";
+import { taskSourceLine, toggleTaskText } from "./tasks.js";
+import { isExternalUrl } from "./images.js";
+import { isUnsafeUrl } from "./safety.js";
+
+export interface PreviewPaneProps {
+  tabId: string;
+  docPath: string | null;
+  /** current document text (kept in sync by EditorArea) */
+  text: string;
+  /**
+   * The live CodeMirror view for this tab. EditorArea keeps the view identity in
+   * state and re-creates it (a new `scrollDOM`) on tab switch / pane remount, so
+   * passing it lets this pane re-bind follow-scroll to the *current* scroller.
+   * May be `null` during the brief window before the view mounts.
+   */
+  view?: EditorView | null;
+}
+
+// `previewOptionsFor` moved to `options.ts` so the export path (FR-pv-06) can
+// share it without statically importing this component, which would defeat
+// `preview/lazy.ts`'s dynamic import. Imported here for local use, re-exported
+// so existing callers keep working.
+import { previewOptionsFor } from "./options.js";
+export { previewOptionsFor };
+
+/** anchor ids are app-generated (`mdh-<n>`), but stay safe for hand-written ids */
+function cssEscape(s: string): string {
+  return typeof CSS !== "undefined" && typeof CSS.escape === "function"
+    ? CSS.escape(s)
+    : s.replace(/[^a-zA-Z0-9_-]/g, (c) => "\\" + c);
+}
+
+export function PreviewPane({ tabId, docPath, text, view }: PreviewPaneProps) {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const docRef = useRef<HTMLDivElement>(null);
+  const syncRef = useRef<SyncScroll | null>(null);
+  /**
+   * B66 (v1.0.28): the mount effect builds `anchors` and `remeasure` against a
+   * live view, but the view can be replaced (new scrollDOM) later. We hoist them
+   * into refs so the `[view]`-keyed rebind effect (below) can re-apply the same
+   * closures against the *current* view.
+   */
+  const anchorsRef = useRef<AnchorSource | null>(null);
+  const remeasureRef = useRef<(() => void) | null>(null);
+  const settings = useSettings((s) => s.settings);
+  const patchSettings = useSettings((s) => s.patch);
+  const opts = useMemo(() => previewOptionsFor(settings, docPath), [settings, docPath]);
+
+  const textRef = useRef(text);
+  const optsRef = useRef(opts);
+  textRef.current = text;
+  optsRef.current = opts;
+  const renderedKeyRef = useRef<string | null>(null);
+  // `previewPipeline.stats` is a mutable singleton, so reading it during render
+  // is permanently one pass stale: a freshly mounted Split pane showed "0/0"
+  // under a fully painted preview (found in the exe). The toolbar counter is a
+  // subscription instead, fed from the pass's own hook.
+  const [passStats, setPassStats] = useState<PipelineStats>(() => previewPipeline.stats);
+
+  // ---- toolbar collapse bands (F-05) ---------------------------------------
+  const barRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLDivElement>(null);
+  const barWidth = useElementWidth(barRef);
+  const band = toolbarBand(barWidth);
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  // The popup is dismissed the same way the menu bar's is: any press outside it,
+  // or Escape. It lives inside the 32px bar's `overflow-x: auto` row, so the CSS
+  // makes it escape that box; a stale open menu would otherwise hover the text.
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const wrap = moreRef.current;
+      if (wrap && !wrap.contains(e.target as Node)) setMoreOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMoreOpen(false);
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [moreOpen]);
+
+  // Collapsing the bar invalidates the popup: the controls it duplicates are back
+  // in the row, so an open menu would show rows that also sit next to it.
+  useEffect(() => {
+    if (band !== "menu") setMoreOpen(false);
+  }, [band]);
+
+  // ---- mount: container + sync scroll + anchor jumps -----------------------
+  useEffect(() => {
+    const body = bodyRef.current;
+    const doc = docRef.current;
+    if (!body || !doc) return;
+
+    previewPipeline.attachRoot(doc, docPath ? dirname(docPath) : "");
+
+    const sync = new SyncScroll({ follow: useSettings.getState().settings.previewFollow });
+    syncRef.current = sync;
+    const anchors: AnchorSource = {
+      startLines: [],
+      elementFor: (line: number) => doc.querySelector<HTMLElement>(`[data-start-line="${line}"]`),
+    };
+    // B66: expose to the [view]-keyed rebind effect so it can re-bind with the
+    // same anchor/remeasure closures once the EditorView identity changes.
+    anchorsRef.current = anchors;
+    const bound = editorSessions.withView(tabId, (view) => {
+      sync.bind(
+        {
+          editor: view.scrollDOM,
+          preview: body,
+          heightAtLine: (line: number) => {
+            const n = Math.max(1, Math.min(line, view.state.doc.lines));
+            return view.lineBlockAt(view.state.doc.line(n).from).top;
+          },
+          editorMax: () => view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight,
+        },
+        anchors,
+      );
+    });
+    if (!bound) sync.unbind();
+
+    // re-measure anchors after every patch pass
+    const offHooks = previewPipeline.setHooks({
+      onPatch: (st) => {
+        setPassStats(st);
+        const lines: number[] = [];
+        for (const el of doc.querySelectorAll<HTMLElement>("[data-start-line]")) lines.push(Number(el.dataset.startLine));
+        sync.refreshWith(lines);
+        sync.setFollow(useSettings.getState().settings.previewFollow);
+      },
+    });
+
+    const offGoto = onGotoAnchor(({ anchorId }) => {
+      const el = doc.querySelector<HTMLElement>(`[id="${cssEscape(anchorId)}"]`);
+      if (!el) return;
+      const top = Math.max(0, offsetInScroll(body, el) - 8);
+      sync.scrollToAnchor(top, body.scrollTop);
+      markActiveHeading(doc, anchorId);
+      // FR-nav-01 (B60): this half of a jump must open the same suppression
+      // window the editor half does — the anchor scroll below animates this
+      // scroller, and its trailing scroll event would otherwise re-pick.
+      useOutline.getState().setActiveAnchor(anchorId, {
+        now: Date.now(),
+        ms: OUTLINE_FOLLOW_JUMP_SUPPRESS_MS,
+      });
+    });
+
+    // ---- virtual window (§6.3 / §7.5 「打开 10MB md ≤ 3000ms」) --------------
+    // Without this the pipeline's windowed path is dead code and a >2MB document
+    // renders every block. The *editor* viewport is authoritative: SyncScroll maps
+    // scroll positions proportionally, so a window that lags by up to a screen of
+    // preview scrolling shows spacer-grey rather than wrong content — and it
+    // re-arms as soon as the editor (the follow driver) moves. `scroll` fires for
+    // programmatic moves too, so anchor jumps re-arm it as well.
+    // The hysteresis in windowNeedsUpdate caps re-renders at ~once per screen
+    // scrolled; the pass itself goes through the debounce + frame budget.
+    let win: VirtualWindow | null = null;
+    const remeasure = (): void => {
+      editorSessions.withView(tabId, (view) => {
+        const vp = viewportLines(view);
+        if (win && !windowNeedsUpdate(win, vp)) return;
+        win = visibleLineWindow(view);
+        previewPipeline.setVisibleWindow(win);
+        // The window only takes effect on the next pass, and the pipeline applies
+        // it only above the virtual threshold — below it a scroll must not kick a
+        // render pass, or scrolling a mid-size doc would cost a full pass.
+        if (textRef.current.length > VIRTUAL_THRESHOLD_CHARS) {
+          previewPipeline.schedule(textRef.current, optsRef.current);
+        }
+      });
+    };
+    // B66: hoist for the [view]-keyed rebind effect (re-attaches on view swaps).
+    remeasureRef.current = remeasure;
+    // attached through the session so teardown uses the same view instance
+    editorSessions.withView(tabId, (view) => {
+      view.scrollDOM.addEventListener("scroll", remeasure, { passive: true });
+    });
+    remeasure();
+
+    // first paint for this doc is immediate (mode just switched / tab switched)
+    renderedKeyRef.current = tabId;
+    previewPipeline.render(textRef.current, optsRef.current);
+
+    return () => {
+      offGoto();
+      offHooks();
+      editorSessions.withView(tabId, (view) => {
+        view.scrollDOM.removeEventListener("scroll", remeasure);
+      });
+      sync.unbind();
+      syncRef.current = null;
+      previewPipeline.detachRoot();
+      // the pane is a per-doc singleton consumer: a doc that never needed a window
+      // must not inherit a stale one (m4-pipeline "clears the window")
+      previewPipeline.setVisibleWindow(null);
+      renderedKeyRef.current = null;
+    };
+  }, [tabId, docPath]);
+
+  // ---- doc edits: debounced incremental render -----------------------------
+  useEffect(() => {
+    if (renderedKeyRef.current !== tabId) return; // the mount effect rendered it
+    previewPipeline.schedule(text, opts);
+  }, [tabId, text, opts]);
+
+  // ---- follow toggle without rebinding ------------------------------------
+  useEffect(() => {
+    syncRef.current?.setFollow(settings.previewFollow);
+  }, [settings.previewFollow]);
+
+  // ---- re-bind follow-scroll when the live EditorView changes (B66) --------
+  // EditorArea re-creates the view (a new `scrollDOM`) on tab switch / pane
+  // remount, so the once-only mount bind would otherwise hold a detached
+  // scroller and the preview would silently stop following. Re-bind here,
+  // re-attaching the remeasure listener to the *current* view.
+  useEffect(() => {
+    const sync = syncRef.current;
+    if (!sync || !view) return;
+    const body = bodyRef.current;
+    const anchors = anchorsRef.current;
+    const remeasure = remeasureRef.current;
+    if (!body || !anchors || !remeasure) return;
+
+    const bound = editorSessions.withView(tabId, (v) => {
+      sync.bind(
+        {
+          editor: v.scrollDOM,
+          preview: body,
+          heightAtLine: (line: number) => {
+            const n = Math.max(1, Math.min(line, v.state.doc.lines));
+            return v.lineBlockAt(v.state.doc.line(n).from).top;
+          },
+          editorMax: () => v.scrollDOM.scrollHeight - v.scrollDOM.clientHeight,
+        },
+        anchors,
+      );
+    });
+    if (!bound) {
+      sync.unbind();
+      return;
+    }
+    view.scrollDOM.addEventListener("scroll", remeasure, { passive: true });
+    sync.setFollow(useSettings.getState().settings.previewFollow);
+
+    return () => {
+      view.scrollDOM.removeEventListener("scroll", remeasure);
+      sync.unbind();
+    };
+  }, [view, tabId]);
+
+  // ---- in-preview interactions (§6.3) --------------------------------------
+  useEffect(() => {
+    const doc = docRef.current;
+    const body = bodyRef.current;
+    if (!doc || !body) return;
+
+    /**
+     * Which task item does this click belong to? The checkbox itself is
+     * non-interactive (safety.ts), so in a real browser the event arrives on the
+     * list item; jsdom and any engine that does deliver it to the input are
+     * covered by the first branch. Only the *innermost* item counts, so clicking
+     * text of a nested sub-item can never toggle its parent task.
+     */
+    const findTaskCheckbox = (from: Element): HTMLInputElement | null => {
+      const direct = from.closest<HTMLInputElement>("input[type=checkbox]");
+      if (direct) return direct;
+      const li = from.closest("li");
+      if (!li) return null;
+      const own = Array.from(li.children).find((c) => c.matches("input[type=checkbox]"));
+      return (own as HTMLInputElement) ?? null;
+    };
+
+    /** the write-back itself: source line for this box, toggled on the undo stack */
+    const toggleTaskCheckbox = (box: Element): void => {
+      const block = box.closest<HTMLElement>("[data-start-line]");
+      if (!block) return;
+      const boxes = Array.from(block.querySelectorAll("input[type=checkbox]"));
+      const idx = boxes.indexOf(box);
+      const startLine = Number(block.dataset.startLine);
+      const endLine = Number(block.dataset.endLine ?? startLine);
+      const applied = editorSessions.withView(tabId, (view) => {
+        const lines = view.state.doc.toJSON();
+        const line = taskSourceLine(lines, startLine, endLine, idx);
+        if (line === null) return;
+        const next = toggleTaskText(lines[line - 1] ?? "");
+        if (next === null) return;
+        const l = view.state.doc.line(line);
+        view.dispatch({ changes: { from: l.from, to: l.to, insert: next }, userEvent: "select.toggle-task" });
+      });
+      if (!applied) {
+        // session not attached (e.g. live preview of a detached tab): edit state directly
+        const lines = editorSessions.getText(tabId).split("\n");
+        const line = taskSourceLine(lines, startLine, endLine, idx);
+        if (line === null) return;
+        const next = toggleTaskText(lines[line - 1] ?? "");
+        if (next === null) return;
+        const out = [...lines];
+        out[line - 1] = next;
+        editorSessions.replaceDoc(tabId, out.join("\n"));
+      }
+    };
+
+    const onClick = (ev: MouseEvent): void => {
+      const target = ev.target as HTMLElement | null;
+      if (!target) return;
+
+      // code-block copy button (decorated by the pipeline)
+      if (target.matches(".mditor-copy")) return; // its own handler already ran
+
+      // 1) task item -> write back to the source through the undo stack.
+      //
+      // Two click shapes must work, because we cannot rely on either one alone:
+      //   a) directly on the checkbox (an engine that delivers clicks to it),
+      //   b) anywhere on the item row — which is what a *real* browser gives us,
+      //      since the checkbox is non-interactive (safety.ts explains why the
+      //      M4 exe smoke found the source doc unchanged when only (a) existed).
+      // A link inside the item text is excluded here so (2) still opens it.
+      if (!target.closest("a")) {
+        const box = findTaskCheckbox(target);
+        if (box) {
+          ev.preventDefault();
+          toggleTaskCheckbox(box);
+          return;
+        }
+      }
+
+      // 2) links: anchor jump / external browser / open relative file
+      const a = target.closest("a");
+      if (!a) return;
+      const href = a.getAttribute("href") ?? "";
+      if (!href) return;
+      ev.preventDefault();
+      if (isUnsafeUrl(href)) {
+        useUi.getState().toast({ kind: "warn", msg: t("preview.linkBlocked") });
+        return;
+      }
+      if (href.startsWith("#")) {
+        const el = doc.querySelector<HTMLElement>(`[id="${cssEscape(href.slice(1))}"]`);
+        if (el) {
+          body.scrollTop = Math.max(0, offsetInScroll(body, el) - 8);
+          markActiveHeading(doc, href.slice(1));
+          // FR-nav-01 (B60): an in-text TOC link is a *deliberate* jump exactly
+          // like a palette / outline one, so it both marks the target and holds
+          // the followers off while the scroller settles on it.
+          useOutline.getState().setActiveAnchor(href.slice(1), {
+            now: Date.now(),
+            ms: OUTLINE_FOLLOW_JUMP_SUPPRESS_MS,
+          });
+        }
+        return;
+      }
+      if (isExternalUrl(href)) {
+        void bridge()
+          .openExternal(href)
+          .catch(() => useUi.getState().toast({ kind: "error", msg: t("preview.linkFailed") }));
+        return;
+      }
+      const base = docPath ? dirname(docPath) : "";
+      const rel = href.replace(/^\.?\//, "").split("#")[0]!;
+      if (base && rel) {
+        void openFile(joinPath(base, rel)).then((r) => {
+          // FR-file-03: a refused cap already told the user why (the tab limit), so
+          // reporting it here as "file not found" would be both wrong and doubled.
+          if (!r.ok && !openFailureIsReported(r.error))
+            useUi.getState().toast({ kind: "warn", msg: t("preview.fileMissing", { name: rel }) });
+        });
+      } else {
+        useUi.getState().toast({ kind: "warn", msg: t("preview.fileMissing", { name: href }) });
+      }
+    };
+
+    // FR-nav-01 (B60): the preview is a *consumer* of the active heading, never a
+    // second measurer. The editor is the single follow authority: SyncScroll keeps
+    // the two surfaces at the same reading position (preview -> editor always,
+    // editor -> preview when 预览跟随 is on), so the editor's exact CodeMirror
+    // block geometry already describes what the preview is showing, and a second
+    // follower measuring the mirrored scroller would answer every gesture twice —
+    // with the coarser estimate arriving second and therefore winning. Subscribing
+    // here is what §7.4.2 calls 单一真相: one writer, three readers.
+    const markFromStore = (): void => markActiveHeading(doc, useOutline.getState().activeAnchorId);
+    markFromStore();
+    const offActive = useOutline.subscribe((s, prev) => {
+      if (s.activeAnchorId !== prev.activeAnchorId) markFromStore();
+    });
+
+    // broken images -> alt placeholder (FR-pv-01)
+    const onImgError = (ev: Event): void => {
+      const img = ev.target as HTMLImageElement | null;
+      if (!img || !img.classList.contains("mditor-img")) return;
+      img.classList.add("mditor-img--broken");
+      img.removeAttribute("src");
+    };
+
+    body.addEventListener("click", onClick);
+    body.addEventListener("error", onImgError, true);
+    return () => {
+      body.removeEventListener("click", onClick);
+      body.removeEventListener("error", onImgError, true);
+      offActive();
+    };
+  }, [tabId, docPath]);
+
+  const stepFont = (delta: number): void => {
+    const cur = useSettings.getState().settings.previewFontScale;
+    const next = Math.min(1.6, Math.max(0.7, Math.round((cur + delta) * 100) / 100));
+    patchSettings({ previewFontScale: next });
+  };
+
+  const copyHtml = (): void => {
+    const el = docRef.current;
+    if (!el) return;
+    void bridge()
+      .copyText(el.innerHTML)
+      .then(() => useUi.getState().toast({ kind: "success", msg: t("preview.htmlCopied") }));
+  };
+
+  const copyRow = (
+    <button
+      key="copy"
+      data-testid="preview-copy-html"
+      className="preview-more__row"
+      role="menuitem"
+      onClick={() => {
+        setMoreOpen(false);
+        copyHtml();
+      }}
+    >
+      <span className="menu__label">
+        <Icon className="ico menu__icon" kind="copy" />
+        {t("preview.copyHtml")}
+      </span>
+    </button>
+  );
+
+  const exportRow = (
+    <button
+      key="export"
+      data-testid="preview-export-html"
+      className="preview-more__row"
+      role="menuitem"
+      disabled={!commands.isEnabled("view.exportHtml")}
+      onClick={() => {
+        setMoreOpen(false);
+        void runCommand("view.exportHtml");
+      }}
+    >
+      <span className="menu__label">
+        <Icon className="ico menu__icon" kind="export" />
+        {t("cmd.exportHtml")}
+      </span>
+    </button>
+  );
+
+  /**
+   * F-18: 「打印 / PDF」 prints the *same* self-contained document 导出 HTML writes
+   * (《00》 §7.4.10 rule 8), so the two rows can never disagree about what the
+   * document looks like on paper. Unlike export it stays enabled for an untitled
+   * buffer — printing writes nothing, so there is no filename to invent. 《01》 F-05
+   * and 页面设计稿 artboard 3 both put it third in this popup, which is also why it
+   * is absent from the menu bar (whose row census is frozen) and carries no chord
+   * (裁决 41: 附录 A assigns no accelerator to a new command).
+   */
+  const printRow = (
+    <button
+      key="print"
+      data-testid="preview-print"
+      className="preview-more__row"
+      role="menuitem"
+      disabled={!commands.isEnabled("view.printDoc")}
+      onClick={() => {
+        setMoreOpen(false);
+        void runCommand("view.printDoc");
+      }}
+    >
+      <span className="menu__label">
+        <Icon className="ico menu__icon" kind="printer" />
+        {t("preview.print")}
+      </span>
+    </button>
+  );
+
+  /**
+   * `name` is what the control is *called* (tooltip + icon-band accessible name),
+   * `text` is what it *shows*. 《01》's sketch and 页面设计稿 artboard 3 both draw the
+   * row as 「[✓] 跟随滚动  [ ] 居中」, so the compact word is the label and the full
+   * 「居中排版」 survives as the tooltip — dropping it from the row must not drop it
+   * from the control.
+   */
+  const switchRow = (
+    id: "preview-follow" | "preview-narrow",
+    name: string,
+    text: string,
+    on: boolean,
+    toggle: () => void,
+    withLabel: boolean,
+  ) => (
+    <button
+      data-testid={id}
+      className={"preview-pane__switch" + (on ? " is-on" : "")}
+      aria-pressed={on}
+      title={name}
+      aria-label={withLabel ? undefined : name}
+      onClick={toggle}
+    >
+      {/* F-05: the box is the second channel. Before this, 「开启」 was only a colour
+          change (`color: var(--accent)`), which is SC 1.4.1 single-colour encoding. */}
+      <span className="preview-pane__box" aria-hidden="true" />
+      {withLabel ? text : null}
+    </button>
+  );
+
+  const fontGroup = (
+    <div className="preview-pane__group" data-group="font">
+      <button data-testid="preview-font-minus" title={t("preview.fontMinus")} onClick={() => stepFont(-0.1)}>
+        A−
+      </button>
+      <span className="preview-pane__readout" data-testid="preview-font-scale">
+        {fontPercent(settings.previewFontScale)}%
+      </span>
+      <button data-testid="preview-font-plus" title={t("preview.fontPlus")} onClick={() => stepFont(0.1)}>
+        A+
+      </button>
+    </div>
+  );
+
+  /**
+   * The 32px row draws 《01》's sketch literally — 「[✓] 跟随滚动  [ ] 居中」 — so 居中排版
+   * is written short there and spelled out in its tooltip. The popup spells it out too:
+   * a menu has room, and an unexplained abbreviation there would repeat what F-05
+   * complains about.
+   */
+  const switchGroup = (inPopup: boolean) => {
+    const withLabel = inPopup || band === "wide";
+    const row = (
+      id: "preview-follow" | "preview-narrow",
+      name: string,
+      short: string,
+      on: boolean,
+      toggle: () => void,
+    ) => switchRow(id, name, inPopup ? name : short, on, toggle, withLabel);
+    return (
+      <div className="preview-pane__group" data-group="switches">
+        {row("preview-follow", t("preview.follow"), t("preview.follow"), settings.previewFollow, () =>
+          patchSettings({ previewFollow: !settings.previewFollow }),
+        )}
+        {row("preview-narrow", t("preview.narrow"), t("preview.narrowShort"), settings.previewNarrow, () =>
+          patchSettings({ previewNarrow: !settings.previewNarrow }),
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="preview-pane" data-testid="preview-pane" data-doc={docPath ?? ""} style={PREVIEW_STYLE}>
+      <div
+        className="preview-pane__bar"
+        data-testid="preview-toolbar"
+        data-band={band}
+        data-more={moreOpen ? "open" : "closed"}
+        ref={barRef}
+      >
+        {/* F-05 (§3.2): 32px bar in named groups — 字号步进 / 开关 / 更多. Which groups
+            are *in* the row depends on the measured width (`previewToolbarLayout.ts`);
+            below 320px everything but 「⋯」 moves into the popup, because a label cannot
+            be relocated by CSS. */}
+        {band !== "menu" ? (
+          <span className="preview-pane__title" data-testid="preview-title">
+            {t("preview.pane")}
+          </span>
+        ) : null}
+        {band !== "menu" ? fontGroup : null}
+        {band !== "menu" ? switchGroup(false) : null}
+        <span className="preview-pane__spacer" />
+        {/* F-05: 「已渲染 3/3」 with a label and a unit instead of a bare `0/21`; the
+            compact `3/3` is for the icon band, where the row has no width for a word
+            (the tooltip always carries the labelled form). `rendered + cached` is what
+            is on screen: a cache hit is already painted, so counting only `rendered`
+            read 「已渲染 0/21」 under a fully painted preview. In the menu band the
+            readout leaves the row entirely — 「0/21 不再裸露」 (页面设计稿 artboard 3). */}
+        {band !== "menu" ? (
+          <span
+            className="preview-pane__stats"
+            data-testid="preview-stats"
+            title={t("preview.rendered", {
+              done: passStats.rendered + passStats.cached,
+              total: passStats.blocks,
+            })}
+          >
+            {band === "wide"
+              ? t("preview.rendered", {
+                  done: passStats.rendered + passStats.cached,
+                  total: passStats.blocks,
+                })
+              : `${passStats.rendered + passStats.cached}/${passStats.blocks}`}
+          </span>
+        ) : null}
+        <div className="preview-pane__more" ref={moreRef}>
+          <button
+            data-testid="preview-more"
+            className="preview-pane__more-btn"
+            aria-label={t("preview.more")}
+            title={t("preview.more")}
+            aria-expanded={moreOpen}
+            aria-haspopup="menu"
+            aria-controls={moreOpen ? "preview-more-menu" : undefined}
+            onClick={() => setMoreOpen((v) => !v)}
+          >
+            <Icon className="ico" kind="dots" />
+          </button>
+          {moreOpen && (
+            <div className="preview-more" id="preview-more-menu" data-testid="preview-more-menu" role="menu">
+              {band === "menu" ? fontGroup : null}
+              {band === "menu" ? switchGroup(true) : null}
+
+              {band === "menu" ? <span className="preview-more__sep" /> : null}
+              {copyRow}
+              {exportRow}
+              {printRow}
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="preview-pane__body" ref={bodyRef} data-testid="preview-body">
+        <div
+          className={"preview-doc" + (settings.previewNarrow ? " preview-doc--narrow" : "")}
+          ref={docRef}
+          data-testid="preview-doc"
+          style={{ ["--preview-font-scale" as string]: String(settings.previewFontScale) }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** highlight the heading currently considered active (FR-nav-01) */
+export function markActiveHeading(doc: HTMLElement | null, anchorId: string | null): void {
+  if (!doc) return;
+  for (const el of doc.querySelectorAll(".mditor-h.is-active")) el.classList.remove("is-active");
+  if (!anchorId) return;
+  doc.querySelector(`.mditor-h[id="${cssEscape(anchorId)}"], [id="${cssEscape(anchorId)}"]`)?.classList.add("is-active");
+}

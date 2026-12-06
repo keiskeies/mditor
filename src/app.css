@@ -1,0 +1,2277 @@
+/* MDitor shell layout (design doc §5.1). Component styles use tokens only. */
+
+.app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-window);
+}
+.app__body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.app__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  position: relative;
+}
+
+/* ---------------- menubar ---------------- */
+.menubar {
+  height: var(--menu-h);
+  display: flex;
+  align-items: stretch;
+  background: var(--bg-activity);
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+  position: relative;
+  z-index: 30;
+}
+.menubar__item-wrap { position: relative; }
+.menubar__item {
+  height: 100%;
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--fg);
+  opacity: 0.92;
+}
+.menubar__item:hover,
+.menubar__item--open { background: var(--bg-hover); opacity: 1; }
+.menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 230px;
+  background: var(--bg-side);
+  border: 1px solid var(--border);
+  border-radius: 0 0 var(--radius) var(--radius);
+  box-shadow: var(--shadow);
+  padding: 4px 0;
+  z-index: 40;
+}
+.menu__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  padding: 5px 14px;
+  text-align: left;
+}
+.menu__row:hover:not(:disabled) { background: var(--bg-hover); }
+.menu__row:disabled { opacity: 0.45; cursor: default; }
+/* F-21 「14px 线性图标 + 文本」: the glyph is a gutter, never the name — the label span
+   keeps the whole accessible name (the icon is `aria-hidden`) and the accel column stays
+   right-aligned by the row's own `space-between`. The icon sits *inside* the label so the
+   row's 24px gap cannot push it away from its own text, and it inherits the ink at
+   `--fg-faint` so a disabled row dims both together. */
+.menu__label { display: inline-flex; align-items: center; }
+.menu__icon { margin-right: 8px; color: var(--fg-faint); }
+.menu__accel { color: var(--fg-dim); font-size: 12px; }
+/* F-21: an icon-only control that used to draw a character keeps its 24px target — it only
+   needs the glyph centered where a text glyph centered itself. The grid-hosted ones
+   (`settings__x`, `start__toggle`, `conflictdiff__close`) already do that with `place-items`. */
+.findbar__btn,
+.searchpanel__tog,
+.toast__x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.menu__sep { height: 1px; background: var(--border); margin: 4px 8px; }
+
+/* ---------------- tabbar ---------------- */
+.tabbar {
+  height: var(--tab-h);
+  display: flex;
+  align-items: stretch;
+  background: var(--bg-tabs);
+  min-width: 0;
+}
+.tabbar__hamburger {
+  width: 34px;
+  display: grid;
+  place-items: center;
+  color: var(--fg-dim);
+}
+.tabbar__hamburger:hover { color: var(--fg); background: var(--bg-hover); }
+.tabbar__strip {
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  min-width: 0;
+  flex: 1;
+}
+.tabbar__strip::-webkit-scrollbar { height: 3px; }
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 90px;
+  max-width: 200px;
+  padding: 0 8px 0 12px;
+  color: var(--fg-dim);
+  border-right: 1px solid var(--border);
+  cursor: pointer;
+  position: relative;
+  flex-shrink: 1;
+}
+.tab--active {
+  background: var(--bg-editor);
+  color: var(--fg);
+}
+/* Sublime-like underline on active tab */
+.tab--active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent);
+}
+/* FR-tab-01 拖拽换序 (B63): the hovered slot. A left edge marker rather than a
+   background wash, because the active tab already owns the only accent fill in
+   this strip and a second one would read as "which tab is active". */
+.tab--droptarget { box-shadow: inset 2px 0 0 var(--accent); }
+.tab__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.tab__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: transparent;
+  flex-shrink: 0;
+}
+.tab__dot--dirty { background: var(--accent); }
+/*
+  Pointer targets (WCAG 2.2 SC 2.5.8, F-11): every control below answers to a
+  ≥24×24 CSS-px box even where its *visible* box is smaller. §5.1.3 asks for the
+  hot zone, not a bigger button, so the extra reach comes from a pseudo-element —
+  clicks land on the originating element, so the painted glyph, its hover patch
+  and the handler all stay exactly where they are today.
+  `tests/p0-target-size.test.ts` asserts each rule still carries the numbers.
+*/
+.tab__close {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  display: grid;
+  place-items: center;
+  color: var(--fg-dim);
+  flex-shrink: 0;
+}
+/* 16+8 = 24 tall inside the 35px tab; 16+12 = 28 wide, which stays inside the
+   tab because the row gap and the tab's right padding are 6 and 8 px. */
+.tab__close::before {
+  content: "";
+  position: absolute;
+  inset: -4px -6px;
+}
+.tab__close:hover { background: var(--bg-active); color: var(--fg); }
+.tabbar__new {
+  width: 34px;
+  color: var(--fg-dim);
+  font-size: 17px;
+}
+.tabbar__new:hover { background: var(--bg-hover); color: var(--fg); }
+
+/* ---------------- sidebar ---------------- */
+.sidebar {
+  background: var(--bg-side);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.sidebar__tabs { display: flex; border-bottom: 1px solid var(--border); }
+.sidebar__tab {
+  flex: 1;
+  /* §5.1.3 「侧栏 … 页签 32px」. The height is the target, not decoration: the three
+     tabs sit edge to edge in a row of edge-to-edge rows, so SC 2.5.8's spacing
+     exception is unavailable and each one needs 24px on its own (32 is the spec). */
+  height: 32px;
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--fg-dim);
+  border-bottom: 2px solid transparent;
+  /* F-21 / §5.1 「三段页签改为"图标 + 文本"」: the glyph rides the baseline box of the
+     12px label, so the 32px height above is untouched. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.sidebar__tab--active { color: var(--fg); border-bottom-color: var(--accent); }
+.sidebar__body { flex: 1; overflow: auto; min-height: 0; }
+.sidebar__hint,
+.sidebar__placeholder { color: var(--fg-dim); padding: 10px; font-size: 12px; }
+.sidebar__resizer {
+  width: 4px;
+  cursor: col-resize;
+  background: transparent;
+  flex-shrink: 0;
+}
+.sidebar__resizer:hover { background: var(--accent); }
+
+.tree,
+.sidebar__tree {
+  padding: 4px 0;
+  user-select: none;
+  outline: none;
+  min-height: 100%;
+}
+.tree__bar,
+.tree__bar { display: flex; align-items: center; justify-content: space-between; padding: 2px 8px 4px; }
+.tree__root {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tree__btn {
+  color: var(--fg-dim);
+  font-size: 11px;
+  padding: 3px 6px;
+  border-radius: 4px;
+}
+.tree__btn:hover { background: var(--bg-hover); color: var(--fg); }
+.sidebar__refresh {
+  color: var(--fg-dim);
+  font-size: 11px;
+  padding: 3px 6px;
+  border-radius: 4px;
+}
+.sidebar__refresh:hover { background: var(--bg-hover); color: var(--fg); }
+.tree__row {
+  display: flex;
+  align-items: center;
+  /* §5.1.3 「树行 24px」, which is also the SC 2.5.8 minimum: rows are stacked
+     edge to edge, so the spacing exception cannot rescue a 22px row. The height is
+     the target here — a pseudo-element would overlap the row above and below. */
+  height: 24px;
+  padding-right: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+/* F-08 §5.3.6 「当前文件：左缘条 + 轻背景 + aria-current」 / §5.4 TreeRow
+   「default/hover/selected/active/dirty」. Three states, three different signals,
+   because `--bg-hover` alone made "the file I am editing" indistinguishable from
+   "the file the mouse is over":
+     hover    → light background only
+     selected → accent ring (keyboard/click cursor, "this row is the tree's target")
+     active   → accent left bar + light accent tint + bolder name + accent icon
+   The ring and the bar are `box-shadow`, not `border`/`outline`: a border would
+   shift the 24px row's content by a pixel and an outline escapes into the row
+   above and below, which are stacked edge to edge. */
+.tree__row:hover { background: var(--bg-hover); }
+.tree__row--selected {
+  background: var(--bg-hover);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.tree__row--active {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+/* Both at once (the usual case: clicking the active file selects it) keeps the bar
+   and adds the ring on the remaining three edges. */
+.tree__row--active.tree__row--selected { box-shadow: inset 0 0 0 1px var(--accent), inset 2px 0 0 var(--accent); }
+.tree__row--active .tree__name { color: var(--fg); font-weight: 600; }
+.tree__row--active .tree__icon { color: var(--accent); }
+.tree__twist,
+.tree__caret { width: 14px; color: var(--fg-dim); flex-shrink: 0; text-align: center; font-size: 10px; }
+.tree__caret--leaf { width: 14px; }
+/* §5.4 「图标 14」 + Phase 1 「文件夹/文件图标」. Stroke-based so the icon inherits
+   the row's ink and the accent repaint above works without a second symbol. */
+.tree__icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin-right: 6px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--fg-faint);
+}
+.tree__row--dir .tree__icon { color: var(--fg-dim); }
+/* F-21 「14px 线性图标 + 文本」: one stroke rule for every glyph `icons.tsx` draws
+   outside the tree, so a 14px and a 16px icon stay the same drawing and the accent
+   repaint needs no second path. `.tree__icon` above keeps its own copy because
+   `p0-target-size` reads that rule as §5.4's 「TreeRow 图标 14」 evidence. */
+.ico {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* F-23: an `Icon` that is only sized (the mobile bars pass `size` and no class) got none of
+   the above, so its paths kept the UA default `fill: black; stroke: none` — the hamburger
+   vanished (a zero-area path has nothing to fill) and 保存 rendered as a solid blob.
+   Keyed on the attribute `icons.tsx` always emits, so a glyph cannot lose its stroke by
+   forgetting a class. Sizes stay with the classes: this rule only says "stroke, don't fill". */
+[data-glyph] {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tree__name { overflow: hidden; text-overflow: ellipsis; }
+.tree__row--dir .tree__name { color: var(--fg); }
+.tree__row--file .tree__name { color: var(--fg-dim); }
+/* 《02》 artboard 1: 「脏点只表示未保存，不与当前文件混淆」 — same 7px dot as the tab,
+   pushed to the right edge so it cannot read as part of the name. */
+.tree__dirty {
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.tree__spin { color: var(--fg-dim); margin-left: 6px; }
+
+/* M4: outline panel (FR-nav-01). The three numbers below are taken from the
+   --ol-* custom properties OutlinePanel publishes from panels/outlineGeometry.ts
+   (the §5.1 大纲 row is the contract; the literals here are only the fallback). */
+.outline { overflow: auto; height: 100%; }
+.outline__row {
+  display: flex;
+  align-items: center;
+  height: var(--ol-row-h, 21px);
+  padding-right: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  color: var(--fg-dim);
+}
+.outline__row:hover { background: var(--bg-hover); color: var(--fg); }
+.outline__row--active { background: var(--bg-active); color: var(--fg); box-shadow: inset var(--ol-active-bar, 2px) 0 0 var(--accent); }
+.outline__row--l1 { color: var(--fg); font-weight: 600; }
+.outline__row--l2 { color: var(--fg); }
+.outline__twist { width: var(--ol-twist-w, 14px); flex-shrink: 0; text-align: center; font-size: 10px; color: var(--fg-dim); }
+.outline__label { overflow: hidden; text-overflow: ellipsis; }
+
+/* M3: right-click menu (FR-file-12) + inline name input */
+.ctxmenu {
+  position: fixed;
+  z-index: 90;
+  min-width: 210px;
+  background: var(--bg-side);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+  padding: 4px;
+}
+.inline-prompt {
+  display: flex;
+  align-items: center;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-right: 8px;
+}
+.inline-prompt__input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 12px;
+  color: var(--fg);
+  background: var(--bg-editor);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+/* ---------------- editor area (M1 textarea; replaced in M2) ---------------- */
+.editor-area { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--bg-editor); }
+.conflict-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  font-size: 12px;
+  color: var(--fg);
+  background: var(--bg-active);
+  border-bottom: 1px solid var(--border);
+}
+.conflict-bar__msg { flex: 1; }
+.conflict-bar__btn {
+  font-size: 12px;
+  color: var(--fg);
+  background: var(--bg-hover);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 10px;
+}
+.conflict-bar__btn:hover { background: var(--bg-active); }
+.conflict-bar__btn--dim { color: var(--fg-dim); }
+/* FR-file-09 compare (M9 slice 4): the side-by-side diff overlay. Reuses the
+   shared `.quickmask` backdrop so it sits at the same layer as the other
+   overlays; the body is a two-pane table with add/del highlighting. */
+.conflictdiff {
+  width: min(860px, 84vw);
+  max-height: 78vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-dialog, var(--bg-side));
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
+  overflow: hidden;
+}
+.conflictdiff__title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+  background: var(--bg-tabs);
+  border-bottom: 1px solid var(--border);
+}
+.conflictdiff__close {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--fg-dim);
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.conflictdiff__close:hover { background: var(--bg-hover); color: var(--fg); }
+.conflictdiff__close:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.conflictdiff__body { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0; overflow: auto; }
+.conflictdiff__pane { font-family: var(--ed-font-family, ui-monospace, Consolas, monospace); font-size: 13px; line-height: 1.5; min-width: 0; }
+.conflictdiff__pane + .conflictdiff__pane { border-left: 1px solid var(--border); }
+.conflictdiff__pane-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+  background: var(--bg-editor);
+  border-bottom: 1px solid var(--border);
+}
+.conflictdiff__row { padding: 1px 12px; white-space: pre-wrap; word-break: break-word; min-height: 1.5em; }
+.conflictdiff__row--del { background: color-mix(in srgb, var(--error) 16%, transparent); }
+.conflictdiff__row--add { background: color-mix(in srgb, #4ec9b0 18%, transparent); }
+.conflictdiff__empty { padding: 32px; text-align: center; color: var(--fg-dim); font-size: 13px; }
+.conflictdiff__foot {
+  padding: 8px 14px;
+  font-size: 12px;
+  color: var(--fg-dim);
+  background: var(--bg-tabs);
+  border-top: 1px solid var(--border);
+}
+.editor-area__split { flex: 1; display: flex; min-height: 0; min-width: 0; }
+/* F-14: the *editor pane* — the text half plus the overlays that belong to it.
+   §3.2 F-14 wants the find bar anchored here («把查找条挂到编辑窗格容器内（源码/直出为
+   整宽；双栏为左半）»), because the find bar searches the source and must never sit over
+   the preview toolbar (图 10). It needs an element of its own to hang from: the CodeMirror
+   host cannot double as it, since the host is the half's whole box and an overlay inside
+   it would be clipped by that box's `overflow: hidden` and would move with editor scroll.
+   In split mode the inline `flex` that §6.3's drag writes lives here (see EditorArea), so
+   this element *is* the text half the ratio divides. */
+.editor-area__pane { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; }
+.editor-area__divider {
+  flex: 0 0 6px;
+  cursor: col-resize;
+  background: var(--bg-tabs);
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  /* B65: the drag is a pointer handler now (touch drives the split at the §5.5 tablet
+     breakpoint, where mouse events never fire), so the divider must opt out of the
+     browser's own pan/zoom gesture or a finger swipe scrolls a pane instead. */
+  touch-action: none;
+}
+.editor-area__divider:hover,
+.editor-area__divider:active { background: var(--accent); opacity: .55; }
+.editor-area__cm { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+/* FR-ed-08 (B59) minimap (§5.1 「宽 90px，滑块 hover 显现」).
+   The component owns the geometry (inline styles + the --mm-* custom properties, all
+   derived from src/editor/minimapGeometry.ts) and the slider's colours; this block only
+   adds what a stylesheet can add — the fade and the cursor affordance — and never
+   restates a number. A rule that only existed here would be invisible to the tests,
+   which is the trap ruling 19 exists for. */
+.minimap { flex: 0 0 auto; background: var(--bg-editor); border-left: 1px solid var(--border); cursor: pointer; }
+.minimap__slider { transition: background-color var(--mm-hover-ms) ease, border-color var(--mm-hover-ms) ease; }
+.minimap:hover { cursor: default; }
+@media (prefers-reduced-motion: reduce) {
+  .minimap__slider { transition: none; }
+}
+.editor-area__input {
+  flex: 1;
+  resize: none;
+  border: none;
+  outline: none;
+  background: var(--bg-editor);
+  color: var(--fg);
+  font-family: var(--ed-font-family, var(--font-mono));
+  font-size: var(--ed-font-size, 14px);
+  line-height: var(--ed-line-height, 1.5);
+  padding: 8px 0 8px 12px;
+  white-space: pre-wrap;
+  tab-size: 4;
+}
+
+/* ---------------- 品牌字标 (F-16, panels/BrandMark.tsx) ---------------- */
+/* The name inherits its size so each host sets type once (`.welcome__brand` is 17px, the
+   status bar stays at the bar's 12px); the tile is the brand's own geometry. */
+.brandmark { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
+.brandmark__name { font-weight: 700; letter-spacing: -0.01em; }
+.brandmark__tile {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  /* 《02》 「Logo 使用蓝色渐变方块，为品牌层留出位置」 — the two stops are theme tokens now
+     instead of a `color-mix()` of --accent, so the brand colour is stated in the palette
+     where a designer can see and change it, and both themes must state it. */
+  background: linear-gradient(135deg, var(--brand-mark-a), var(--brand-mark-b));
+  color: var(--fg-on-accent);
+  font-family: var(--font-mono);
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, white 22%, transparent);
+}
+.welcome__brand .brandmark__name { font-size: 17px; }
+/* The status bar's wordmark arrives as text only (the host passes `tile={false}`), so it
+   needs no gap; `.statusbar__logo` keeps the accent ink 《00》 §4.2 promises there. */
+.statusbar__logo .brandmark { gap: 0; }
+
+/* ---------------- 空状态插画 (F-16, panels/EmptyState.tsx) ---------------- */
+/* One shape for every 「这里什么都没有」 (§5.6), so the copy rules and the picture live
+   in the component and only the strings come from the call site. The block centres its
+   own content instead of asking each host to do it: the sidebar column can be 220 wide,
+   and a host that becomes a flex row for the sake of one empty state (the search
+   results list) would re-lay-out its result rows too. */
+.emptystate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 22px 14px 26px;
+  text-align: center;
+}
+/* The picture is decoration (§5.8 图标与文本分离), so it sits a step dimmer than the
+   title and never competes with it for ink. The box is 4px wider than the drawing so the
+   badge has clear air at the sheet's corner — a badge with a punched-out background would
+   need to know which surface it stands on (sidebar, welcome page, dialog), and that is a
+   per-host colour this component must not guess. */
+.emptystate__art {
+  position: relative;
+  display: block;
+  width: 68px;
+  height: 52px;
+  margin-bottom: 4px;
+  color: var(--fg-faint);
+}
+.emptystate__pic {
+  display: block;
+  width: 64px;
+  height: 52px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* The noun badge rides the sheet's corner, so the same drawing says 文件夹 / 文件 /
+   设置项 without a second illustration per state. */
+.emptystate__mark {
+  position: absolute;
+  right: 1px;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--fg-dim);
+}
+.emptystate__title { font-size: 12.5px; color: var(--fg); }
+.emptystate__desc { font-size: 11.5px; line-height: 1.5; color: var(--fg-dim); max-width: 30ch; }
+.emptystate__action { margin-top: 8px; }
+
+/* ---------------- statusbar ---------------- */
+.statusbar {
+  height: var(--status-h);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--bg-activity);
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--fg-dim);
+  padding: 0 8px;
+  user-select: none;
+}
+.statusbar__left { display: flex; gap: 10px; min-width: 0; align-items: center; }
+/* F-16 保存状态（《01》§5.4 StatusBar 三态 / 《02》 画板 2 左端「已保存 14:32」）.
+   Two channels, because §5.3.6 forbids "state by color alone": the *word* is the
+   state (so it survives grayscale, a screen reader, and a color-blind user) and the
+   dot is the peripheral cue. The dot is `<i>`-free — a pseudo-element carries no text
+   and cannot be selected, which matters in a strip the user should not be able to
+   copy out of. Text colour stays on `--fg`: the statusbar paints `--bg-activity` at
+   12px, where neither `--warn` (4.42 in light) nor `--error` (4.22 in dark) clears
+   AA's 4.5, while both clear the 3:1 floor that applies to a non-text marker. */
+.statusbar__save { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; color: var(--fg); }
+.statusbar__save::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--success);
+  flex: 0 0 auto;
+}
+.statusbar__save[data-state="dirty"]::before { background: var(--warn); }
+.statusbar__save[data-state="conflict"]::before { background: var(--error); }
+/* the wording already differs, but a bold conflict row is legible at a glance even
+   where the dot colour is not distinguishable */
+.statusbar__save[data-state="conflict"] { font-weight: 600; }
+.statusbar__logo { font-weight: 700; color: var(--accent); }
+.statusbar__path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* FR-nav-02 面包屑 (B62): the heading chain lives in the same left group as the
+   path, so both compete for the same width. The path keeps the outer end (which
+   folder am I in) and the chain keeps its **inner** sections (which section am I
+   in) — trimming happened in `trimCrumb`, this only keeps the row from pushing
+   the right-hand readouts off screen. Same chrome-free trick as the zoom cell: a
+   jump affordance that must still read as status text. */
+.breadcrumb { display: flex; align-items: center; gap: 0; min-width: 0; overflow: hidden; }
+.breadcrumb__part { display: flex; align-items: center; min-width: 0; }
+.breadcrumb__sep { color: var(--fg-dim); padding: 0 6px; }
+.breadcrumb__more { color: var(--fg-dim); padding-right: 6px; }
+.breadcrumb__crumb {
+  font: inherit;
+  color: var(--fg-dim);
+  background: none;
+  border: 0;
+  padding: 0;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.breadcrumb__crumb:hover { color: var(--fg); text-decoration: underline; }
+.breadcrumb__crumb:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+/* the deepest crumb is the section the reader is in: it reads like the Outline
+   panel's active row. The marker is a class the component sets (`--current`), not
+   a structural selector, so the identity is in the DOM and testable — a bare
+   `:last-child` would match every crumb, since each lives in its own part. */
+.breadcrumb__crumb--current { color: var(--fg); font-weight: 600; }
+.statusbar__right { display: flex; gap: 10px; align-items: center; }
+.statusbar__cell { white-space: nowrap; }
+/* §4.2 缩放 readout doubles as the Ctrl+Alt+0 target, so it is a button — but it
+   must read as status text, not as a control: same font, no chrome.
+   F-11: it is also the only pointer target in the right-hand group, and the statusbar
+   is exactly 24px tall, so the cell fills the strip. That is what makes the 10px gap to
+   the mode switch irrelevant — the target itself is 24 tall and ≥24 wide, so no
+   spacing exception is being relied on. */
+.statusbar__cell--btn {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  min-width: 24px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.statusbar__cell--btn:hover { color: var(--fg); text-decoration: underline; }
+.statusbar__cell--btn:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.modeswitch {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.modeswitch__btn {
+  /* F-11: the three segments are adjacent with no gap between them, so the spacing
+     exception in SC 2.5.8 cannot apply — each one needs the full 24×24 on its own.
+     The statusbar is 24px tall and `overflow: hidden` on the group already clips the
+     pill, so the segments stretch instead of using a pseudo-element. */
+  height: 100%;
+  min-height: 24px;
+  min-width: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+  color: var(--fg-dim);
+}
+.modeswitch__btn:hover { background: var(--bg-hover); }
+.modeswitch__btn--on { background: var(--accent); color: var(--fg-on-accent); }
+
+/* ---------------- M6 find bar (§5.3) ----------------
+ * floating top-right inside the editor pane (.editor-area__pane): row 34px, replace row
+ * +34px, 8px from the pane top, 18px from the pane's right edge — which in 双栏 is the
+ * text half's right edge, not the window's (F-14). */
+.findbar {
+  position: absolute;
+  top: 8px;
+  right: 18px;
+  z-index: 30;
+  background: var(--bg-side);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 0;
+  width: 420px;
+  max-width: calc(100% - 36px);
+}
+.findbar__row { display: flex; align-items: center; gap: 4px; height: 34px; padding: 0 6px; }
+.findbar--replace .findbar__row + .findbar__row { border-top: 1px solid var(--border); }
+.findbar__input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  background: var(--bg-editor);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--fg);
+  font-size: 13px;
+}
+.findbar__input:focus { outline: none; border-color: var(--accent); }
+.findbar__count {
+  min-width: 52px;
+  text-align: right;
+  color: var(--fg-dim);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.findbar__count--empty { color: var(--warn); }
+.findbar__count--error { color: var(--error); }
+.findbar__btn {
+  height: 24px;
+  min-width: 24px;
+  padding: 0 6px;
+  border-radius: 4px;
+  color: var(--fg-dim);
+  font-size: 12px;
+}
+.findbar__btn:hover { background: var(--bg-hover); color: var(--fg); }
+.findbar__tog[data-on="1"] { background: var(--accent); color: var(--fg-on-accent); }
+.findbar__act { color: var(--fg); }
+.findbar__close { margin-left: 2px; }
+/* in-editor match painting (src/editor/find/state.ts classes) */
+.cm-editor .cm-searchMatch { background: var(--editor-search-match); }
+.cm-editor .cm-searchMatch--active { background: var(--editor-search-current); color: var(--editor-search-current-fg); }
+
+/* ---------------- M6 global search panel (FR-search-04) ---------------- */
+.searchpanel { display: flex; flex-direction: column; min-height: 0; }
+.searchpanel__bar { display: flex; align-items: center; gap: 4px; padding: 6px; }
+.searchpanel__input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  background: var(--bg-editor);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--fg);
+  font-size: 12px;
+}
+.searchpanel__input:focus { outline: none; border-color: var(--accent); }
+.searchpanel__filter { margin: 0 6px; width: auto; flex: none; }
+.searchpanel__tog {
+  height: 24px;
+  min-width: 24px;
+  padding: 0 6px;
+  border-radius: 4px;
+  color: var(--fg-dim);
+  font-size: 12px;
+}
+.searchpanel__tog:hover { background: var(--bg-hover); color: var(--fg); }
+.searchpanel__tog[data-on="1"] { background: var(--accent); color: var(--fg-on-accent); }
+.searchpanel__status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px 4px;
+  font-size: 11px;
+  color: var(--fg-dim);
+  min-height: 18px;
+}
+.searchpanel__error { color: var(--error); }
+.searchpanel__act { color: var(--accent); font-size: 11px; }
+.searchpanel__results { flex: 1; overflow: auto; min-height: 0; }
+.searchfile__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+  background: var(--bg-side);
+  position: sticky;
+  top: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.searchfile__n { color: var(--fg-dim); font-weight: 400; }
+.searchhit {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 2px 8px;
+  font-family: var(--ed-font-family, var(--font-mono, monospace));
+  font-size: 11.5px;
+  color: var(--fg-dim);
+  white-space: pre;
+  overflow: hidden;
+}
+.searchhit:hover { background: var(--bg-hover); }
+.searchhit__ln { color: var(--fg-dim); min-width: 2.5em; text-align: right; flex: none; }
+.searchhit__line { overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
+.searchhit__mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: var(--fg); border-radius: 2px; }
+
+/* ---------------- quick panels ---------------- */
+.quickmask {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 100;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+/* §5.1: 「顶部 20% 处居中，宽 640px（60vw 上限）」 — doc figures, not taste values.
+   The command palette re-declares these three tokens from `panels/paletteGeometry.ts`
+   (locked by tests/m7-palette-contract.test.ts + tests/m7-palette.test.tsx); these
+   are the defaults for the sibling panels that share the shell — §5.1 says 快速打开
+   「同上」, i.e. same top and width. */
+.quick {
+  --pal-top: 20vh;
+  --pal-w: 640px;
+  --pal-w-vw: 60vw;
+  margin-top: var(--pal-top);
+  width: min(var(--pal-w), var(--pal-w-vw));
+  background: var(--bg-side);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.quick__input {
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  background: var(--bg-editor);
+  border: none;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+/* §5 page spec: 「最多 12 行内滚」 — 360px == 12 × the 30px row, so the list itself
+   scrolls instead of the palette ever rendering fewer than all matches. */
+.quick__list { list-style: none; margin: 0; padding: 4px 0; max-height: 360px; overflow: auto; }
+.quick__row {
+  width: 100%;
+  text-align: left;
+  padding: 5px 14px;
+  height: 30px;
+  font-size: 13px;
+}
+.quick__row--on { background: var(--bg-active); }
+.quick__row--off { color: var(--fg-dim); opacity: .55; cursor: default; }
+.quick__hit { color: var(--accent); font-weight: 700; }
+/* F-20 §5.4 「按类别分组 … 组标题 12px 大写、--fg-dim」. The height and size are the
+   component's inline `PALETTE_GROUP_H`/`PALETTE_GROUP_FS` (§5.4 freezes 12px; the
+   header height is 《02》 §5's 「组标题 18–20px 高」 upper bound), so only the paint
+   lives here. `text-transform` stays in CSS: a locale with no case distinction must
+   not lose the style, and a dictionary is the wrong place for typography anyway.
+   `--fg-dim` rather than 《02》's `--fg-faint`: 附录 A's own gate fails
+   --fg-faint on --bg-side (4.44 dark / 4.09 light), and a header that cannot be read
+   is not a hierarchy cue. */
+.quick__group {
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  color: var(--fg-dim);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  user-select: none;
+}
+/* §5.4 「每行右侧显示快捷键」 — label takes the row, the chord sits right-aligned in a
+   fixed mono column so the chords line up vertically (《02》 §5 「右对齐，10px 等宽」).
+   Scoped to `.quick--cmd`: quick-open rows keep their own baseline flex. */
+.quick--cmd .quick__row { display: flex; align-items: center; gap: 10px; }
+.quick__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quick__accel {
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-family: var(--font-mono);
+  /* inherits the row ink (never --fg-dim: the chip's own 16%-black background pulls
+     --fg-dim under AA at 10px in the light theme, 3.39 on the selected row) */
+  color: var(--fg);
+}
+.quick__accel .chord__key { font-size: inherit; }
+/* FR-nav-03 "全部命令": the footer states the total match count, so a 12-row
+   scroll window can never be mistaken for a filter that swallowed commands. */
+.quick__foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-window);
+  font-size: 11.5px;
+  color: var(--fg-dim);
+}
+.quick__foot-hint { opacity: .8; }
+
+/* ---------------- FR-file-08 dirty-buffer prompt (保存/不保存/取消) ---------
+   Self-drawn because plugin-dialog has no 3-button JS API (ask/confirm/message
+   only). Reuses the .quickmask overlay so it shares the shell's modal look. */
+.dirtyask__mask { align-items: flex-start; }
+.dirtyask {
+  margin-top: 18vh;
+  width: min(460px, 80vw);
+  background: var(--bg-side);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 14px 16px;
+}
+.dirtyask__title { font-size: 13px; font-weight: 700; color: var(--fg); }
+.dirtyask__msg { margin-top: 8px; font-size: 13px; color: var(--fg); line-height: 1.5; }
+.dirtyask__btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.dirtyask__btn {
+  font-size: 13px;
+  color: var(--fg);
+  background: var(--bg-hover);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 4px 14px;
+}
+.dirtyask__btn:hover { background: var(--bg-active); }
+.dirtyask__btn--go { background: var(--accent); border-color: var(--accent); color: var(--fg-on-accent); }
+.dirtyask__btn--go:hover { filter: brightness(1.08); }
+.dirtyask__btn--dim { color: var(--fg-dim); }
+.dirtyask__btn:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.quick__empty { padding: 10px 14px; color: var(--fg-dim); }
+/* §5.6 「命令面板无结果」 说明 — the suggestion is a second line under the frozen 标题,
+   a step quieter but still above the AA floor (hence --fg-dim, not --fg-faint). */
+.quick__empty-sub { padding: 0 14px 10px; color: var(--fg-dim); font-size: 12px; }
+.quick__sub {
+  margin-left: 10px;
+  color: var(--fg-dim);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quick--file .quick__row { display: flex; align-items: baseline; }
+/* goto-line has no result list, only an input + a context hint */
+.quick--line { width: min(320px, 60vw); }
+.quick__hint { padding: 8px 14px; color: var(--fg-dim); font-size: 12px; }
+
+/* ---------------- welcome (F-09, 页面设计稿 artboard 1) ---------------- */
+/* Ruling 19: the column width comes from `welcomeLayout.ts` as `--welcome-inner-max`
+   (published inline, artboard 1's 1080), and the two-column → stacked collapse is a
+   `[data-band]` the component derives from the measured width — never a second
+   breakpoint written here. `.welcome` stays a flex row so a drawer sidebar revealed
+   over it still docks against the same flex parent. */
+.welcome {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  padding: 28px 40px;
+  background:
+    radial-gradient(720px 380px at 14% 2%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 62%),
+    var(--bg-editor);
+}
+/* 《02》 artboard 1 「暗色背景使用径向微光 + 点阵纹理，避免纯色大块」. The texture is a
+   layer, not a surface: `pointer-events: none` keeps the drag-in target reachable. */
+.welcome::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(color-mix(in srgb, var(--fg) 6%, transparent) 1px, transparent 1px);
+  background-size: 22px 22px;
+  opacity: 0.55;
+  pointer-events: none;
+}
+.welcome__inner {
+  position: relative;
+  width: 100%;
+  max-width: var(--welcome-inner-max, 1080px);
+  display: grid;
+  grid-template-columns: minmax(0, 500px) minmax(0, 1fr);
+  gap: 68px;
+  align-items: center;
+}
+.welcome__inner[data-band="narrow"] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 26px;
+}
+.welcome__lead { min-width: 0; }
+.welcome__brand { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
+.welcome__ver {
+  font-size: 9.5px;
+  color: var(--fg-dim);
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  padding: 2px 7px;
+}
+/* The empty state's only sidebar control (F-09 hides the tab bar, so the hamburger is
+   gone with it). Quiet by design: it must not compete with 打开文件夹 below. */
+.welcome__sidebar-toggle {
+  margin-left: auto;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg-dim);
+  font-size: 11.5px;
+}
+.welcome__sidebar-toggle:hover { background: var(--bg-hover); color: var(--fg); border-color: var(--border); }
+.welcome__sidebar-toggle .chord { margin-left: 0; }
+.welcome__headline {
+  margin: 0 0 12px;
+  font-size: var(--welcome-title-px, 35px);
+  line-height: var(--welcome-title-line, 1.24);
+  letter-spacing: -0.04em;
+  font-weight: 700;
+}
+.welcome__headline em { color: var(--accent); font-style: normal; }
+.welcome__sub {
+  margin: 0 0 26px;
+  max-width: 430px;
+  font-size: var(--welcome-sub-px, 13.5px);
+  line-height: var(--welcome-sub-line, 1.7);
+  color: var(--fg-dim);
+}
+.welcome__actions { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.welcome__btn {
+  min-height: var(--welcome-btn-h, 38px);
+  padding: 0 15px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-dialog);
+  background: color-mix(in srgb, var(--bg-side) 42%, transparent);
+  color: var(--fg);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.welcome__btn:hover { background: var(--bg-hover); border-color: var(--accent); }
+.welcome__btn--primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--fg-on-accent);
+}
+/* Same hover idiom as every other accent-filled primary (`.dirtyask__btn--go`): brighten
+   the one accent instead of hopping to a second hue. `--accent-2` was retired by F-16
+   because it was byte-identical to `--success` in both themes — a second emphasis colour
+   wearing a status colour's name. */
+.welcome__btn--primary:hover { filter: brightness(1.08); }
+.welcome__ico { flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* The chord chip (`.chord`, `panels/chord.tsx`) is one box per key. It inherits its
+   button's ink, which is why the primary variant needs no second rule. Everywhere the
+   chip sits on a *light* surface, the translucent-black mix turns mud, so those hosts
+   get an opaque chip instead: the two quiet welcome buttons, the sidebar entry, the
+   「开始」 rows and the tip. */
+.chord { display: inline-flex; gap: 3px; margin-left: 2px; }
+.chord__key {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1;
+  padding: 3px 5px;
+  border-radius: var(--radius-control);
+  color: inherit;
+  background: color-mix(in srgb, black 16%, transparent);
+  border: 1px solid color-mix(in srgb, black 24%, transparent);
+  opacity: 0.85;
+}
+.welcome__btn:not(.welcome__btn--primary) .chord__key,
+.welcome__sidebar-toggle .chord__key,
+.welcome__tip .chord__key,
+.start__btn .chord__key,
+.start__toggle .chord__key {
+  color: var(--fg);
+  background: var(--bg-window);
+  border-color: var(--border);
+  opacity: 1;
+}
+
+.welcome__drop {
+  margin-top: 22px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--fg-dim);
+  background: color-mix(in srgb, var(--bg-side) 30%, transparent);
+}
+.welcome__drop .welcome__ico { color: var(--accent); width: 16px; height: 16px; }
+.welcome__drop strong { color: var(--fg); font-weight: 600; }
+
+.welcome__recent { margin-top: 22px; }
+.welcome__recent h4 {
+  margin: 0 0 7px;
+  font-size: 9.5px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+  font-weight: 700;
+}
+.welcome__recent-list { list-style: none; margin: 0; padding: 0; }
+.welcome__file {
+  width: 100%;
+  min-height: var(--welcome-recent-row-h, 34px);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 10px;
+  border-radius: 7px;
+  color: var(--fg-dim);
+  font-size: 11.5px;
+  text-align: left;
+}
+.welcome__file:hover { background: var(--bg-hover); }
+.welcome__file .welcome__ico { color: var(--fg-faint); }
+.welcome__file-name { color: var(--fg); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.welcome__file-dir { color: var(--fg-faint); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.welcome__file-time { margin-left: auto; font-size: 10px; color: var(--fg-faint); white-space: nowrap; }
+
+.welcome__aside { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.welcome__modes {
+  border: 1px solid var(--border);
+  border-radius: var(--welcome-mode-radius, 14px);
+  background: color-mix(in srgb, var(--bg-side) 72%, transparent);
+  padding: 7px;
+}
+.welcome__modes h3 {
+  margin: 11px 12px 5px;
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+  font-weight: 700;
+}
+.welcome__mode {
+  min-height: var(--welcome-mode-row-h, 56px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+  border-radius: 10px;
+}
+.welcome__mode:hover { background: var(--bg-hover); }
+.welcome__mode-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--bg-hover);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.welcome__mode-txt { min-width: 0; }
+.welcome__mode-txt b { display: block; font-size: 12px; font-weight: 650; margin-bottom: 2px; }
+.welcome__mode-txt span { display: block; font-size: 10.5px; color: var(--fg-dim); }
+.welcome__mode-keys { margin-left: auto; flex: none; }
+.welcome__tip {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-dialog);
+  background: var(--bg-side);
+  padding: 12px 14px;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.welcome__tip-ico { color: var(--accent); flex: none; margin-top: 1px; }
+.welcome__tip-ico .welcome__ico { width: 16px; height: 16px; }
+.welcome__tip-txt b { display: block; font-size: 11.5px; margin-bottom: 2px; }
+.welcome__tip-txt span { display: block; font-size: 10.5px; color: var(--fg-dim); line-height: 1.6; }
+
+/* The 「开始」 card: what the sidebar shows with no folder (F-09), so it reuses the
+   recent rows and the empty-state copy rather than inventing a third spelling. */
+.start { padding: 12px; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; }
+.start__head { display: flex; align-items: flex-start; gap: 8px; }
+.start__title { font-size: 13px; font-weight: 700; }
+.start__toggle {
+  margin-left: auto;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-top: -4px;
+  margin-right: -6px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg-dim);
+}
+.start__toggle:hover { background: var(--bg-hover); color: var(--fg); }
+.start__desc { font-size: 11px; color: var(--fg-dim); line-height: 1.6; margin-top: -6px; }
+.start__btn {
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-side);
+  color: var(--fg);
+  font-size: 12px;
+}
+.start__btn:hover { background: var(--bg-hover); border-color: var(--accent); }
+.start__btn .chord { margin-left: auto; }
+.start__recent { min-height: 0; overflow: auto; }
+.start__recent h4 {
+  margin: 0 0 6px;
+  font-size: 9.5px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+  font-weight: 700;
+}
+
+/* ---------------- toasts ---------------- */
+.toasts {
+  position: fixed;
+  right: 12px;
+  bottom: calc(var(--status-h) + 10px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 200;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg-side);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  box-shadow: var(--shadow);
+  max-width: 380px;
+  font-size: 13px;
+  animation: toast-in 120ms ease-out;
+}
+.toast--success { border-left-color: var(--success); }
+.toast--error { border-left-color: var(--error); }
+.toast--warn { border-left-color: var(--warn); }
+.toast__action { color: var(--accent); text-decoration: underline; }
+.toast__x { color: var(--fg-dim); padding: 0 4px; }
+@keyframes toast-in {
+  from { transform: translateY(6px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast { animation: none; }
+}
+
+/* §10 resilience: a failed pane shows an inline notice, the app stays usable.
+   Used by the preview pane boundary and the failed preview-chunk case. */
+.pane-error {
+  flex: 1;
+  min-width: 0;
+  padding: 18px 22px;
+  color: var(--fg-dim);
+  background: var(--bg-editor);
+  overflow: auto;
+}
+.pane-error__title {
+  color: var(--fg);
+  font-size: calc(var(--ui-font-size) + 1px);
+  margin-bottom: 8px;
+}
+.pane-error__detail {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg-side);
+  border-left: 3px solid var(--error);
+  color: var(--fg-dim);
+  font-family: var(--font-mono);
+  font-size: calc(var(--ui-font-size) - 1px);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.pane-error__retry {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 3px 12px;
+  color: var(--fg);
+  background: var(--bg-hover);
+}
+.pane-error__retry:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ---------------- settings dialog (FR-set-01 M8 · F-10 / F-11) ----------------
+   Every geometry number below is a `--set-*` custom property published by
+   `src/app/settingsLayout.ts` on the dialog element; the literal in each `var()`
+   fallback is the same value, and `tests/p1-settings-contract.test.ts` fails if the
+   two ever drift (ruling 19). F-10's complaint was a 720px column with one stack of
+   mixed native controls; §5.4's answer is 「760×620；左侧 160 导航」 with
+   section / search / no-result / reset-confirm states. */
+.settings__mask { align-items: flex-start; }
+.settings {
+  --set-w: 760px;
+  --set-h: 620px;
+  --set-keymap-w: 880px;
+  --set-vw-max: 92vw;
+  --set-max-h: 86vh;
+  --set-top: 6vh;
+  --set-nav-w: 160px;
+  --set-head-h: 56px;
+  --set-foot-h: 56px;
+  --set-row-h: 46px;
+  --set-ctrl-h: 28px;
+  --set-toggle-w: 34px;
+  --set-toggle-h: 18px;
+  --set-toggle-knob: 18px;
+  --set-hit: 24px;
+  --set-slider-track: 4px;
+  --set-slider-thumb: 14px;
+  margin-top: var(--set-top, 6vh);
+  /* §5.1.3 对话框: 「设置 760×620」. `--set-h` is the design height; a short window
+     caps it instead of pushing the foot buttons off screen. */
+  width: min(var(--set-w, 760px), var(--set-vw-max, 92vw));
+  height: min(var(--set-h, 620px), var(--set-max-h, 86vh));
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-side);
+  /* §5.1.3: 「圆角 4(控件)/6(面板)/8(对话框)」 — the dialog is the roomiest case. */
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.settings__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  height: var(--set-head-h, 56px);
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+/* The head carries no separate title: the 设置 / 键位 tab strip is the dialog's visible
+   name (and `aria-label` on the dialog is its accessible one), so a third 「设置」 label
+   above it would only repeat the selected tab. */
+/* FR-set-02 (B57): the dialog is 设置 / 键位 — two tabs of one surface, because
+   appendix A addresses the user as 「所有键位可在 Settings→Keymap 查看」. The
+   strip looks like the sidebar's tab strip, not like a segmented mode switch. */
+.settings__tabs { display: flex; gap: 2px; flex: none; }
+.settings__tab {
+  height: var(--set-ctrl-h, 28px);
+  padding: 0 12px;
+  font-size: 12.5px;
+  color: var(--fg-dim);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.settings__tab:hover { color: var(--fg); background: var(--bg-hover); }
+.settings__tab--on {
+  color: var(--fg);
+  background: var(--bg-hover);
+  border-color: var(--border);
+  font-weight: 700;
+}
+.settings__search {
+  flex: 1;
+  height: var(--set-ctrl-h, 28px);
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--fg);
+  background: var(--bg-window);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+.settings__search:focus { outline: 1px solid var(--accent); }
+/* 《02》 画板 4 header: 标题 + 全局搜索 + 关闭. The 关闭 is the header's own, so the
+   foot's 完成 can stay the single primary action instead of doubling as the X. */
+.settings__x {
+  flex: none;
+  width: var(--set-hit, 24px);
+  height: var(--set-hit, 24px);
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--fg-dim);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.settings__x:hover { color: var(--fg); background: var(--bg-hover); border-color: var(--border); }
+/* The nav and the scrolling form are siblings so the head/foot stay put while either
+   one scrolls. */
+.settings__main { flex: 1; min-height: 0; display: flex; }
+.settings__nav {
+  flex: none;
+  width: var(--set-nav-w, 160px);
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  background: var(--bg-window);
+}
+.settings__nav-item {
+  height: var(--set-ctrl-h, 28px);
+  padding: 0 10px;
+  text-align: left;
+  font-size: 12px;
+  color: var(--fg-dim);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.settings__nav-item:hover { color: var(--fg); background: var(--bg-hover); }
+/* 《02》: 「当前项白底 + 边框」 — the mark is the section the body is showing, so it
+   follows the scroll as well as the click. */
+.settings__nav-item--on {
+  color: var(--fg);
+  background: var(--bg-side);
+  border-color: var(--border-strong);
+  font-weight: 700;
+}
+.settings__body { flex: 1; min-width: 0; overflow-y: auto; padding: 6px 14px 12px; }
+.settings__group { margin-top: 10px; }
+.settings__group-title {
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--fg-dim);
+  text-transform: uppercase;
+}
+/* 《02》: 每行 46px, 标签在左、控件在右 — one grid per row so the labels line up
+   whether the control is a switch, a dropdown or a slider + read-out. */
+.settings__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: var(--set-row-h, 46px);
+  border-bottom: 1px solid var(--bg-hover);
+}
+.settings__label { font-size: 12.5px; color: var(--fg); }
+.settings__ctrl { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+/* 控件体系: 下拉 / 输入 28px 高, 自绘 chevron — F-10's 「原生控件和自绘深色 UI 混用」
+   is fixed by making the native control wear the dialog's skin, not by swapping in a
+   div that only looks like a control (the native one keeps keyboard and ARIA for free). */
+.settings__num,
+.settings__text,
+.settings__select {
+  height: var(--set-ctrl-h, 28px);
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--fg);
+  background: var(--bg-window);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+.settings__num { width: 72px; }
+.settings__ctrl--wide .settings__text { flex: 1; min-width: 180px; }
+.settings__select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 22px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--fg-dim) 50%),
+    linear-gradient(135deg, var(--fg-dim) 50%, transparent 50%);
+  background-position: calc(100% - 12px) calc(50% + 1px), calc(100% - 7px) calc(50% + 1px);
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+.settings__num:focus,
+.settings__text:focus,
+.settings__select:focus { outline: 1px solid var(--accent); }
+/* 开关 34×18 轨道, 18px 滑块, 热区 ≥24×24. The real checkbox is stretched over the
+   track and left transparent, so the whole 34×24 is the target and the native
+   `checkbox` role (which the tests and a screen reader both use) survives. */
+.settings__ctrl--switch { position: relative; width: var(--set-toggle-w, 34px); height: var(--set-hit, 24px); }
+.settings__check {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.settings__toggle {
+  position: absolute;
+  top: calc((var(--set-hit, 24px) - var(--set-toggle-h, 18px)) / 2);
+  left: 0;
+  width: var(--set-toggle-w, 34px);
+  height: var(--set-toggle-h, 18px);
+  background: var(--bg-active);
+  border: 1px solid var(--border-strong);
+  border-radius: calc(var(--set-toggle-h, 18px) / 2);
+  transition: background 120ms ease, border-color 120ms ease;
+  pointer-events: none;
+}
+.settings__toggle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--set-toggle-knob, 18px);
+  height: var(--set-toggle-knob, 18px);
+  background: var(--fg-dim);
+  border-radius: 50%;
+  transition: transform 120ms ease, background 120ms ease;
+}
+.settings__check:checked + .settings__toggle { background: var(--accent); border-color: var(--accent); }
+.settings__check:checked + .settings__toggle::after {
+  transform: translateX(calc(var(--set-toggle-w, 34px) - var(--set-toggle-knob, 18px)));
+  background: var(--fg-on-accent);
+}
+.settings__check:focus-visible + .settings__toggle { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* 滑块 4px 轨道 / 14px 滑块 (《02》 控件体系). `accent-color` alone cannot size the
+   track, so the slider is drawn and keeps its native `slider` role and keys. The input
+   is 24px tall with 5px of padding (F-11 命中区): the painted band stays the 14px content
+   box, but a click within 24px of it reaches the control. */
+.settings__slider {
+  width: 200px;
+  height: var(--set-hit, 24px);
+  padding: 5px 0;
+  box-sizing: border-box;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.settings__slider::-webkit-slider-runnable-track {
+  /* The track *box* is the 14px content box; the painted line is the 4px band centred in
+     it. A 4px box would sit at the top of the content area in Chrome and centred in
+     Firefox, so painting the line inside a 14px box is what keeps the line and the thumb
+     on one centre in both engines without a per-engine offset. */
+  height: var(--set-slider-thumb, 14px);
+  background: linear-gradient(var(--bg-active), var(--bg-active)) center / 100% var(--set-slider-track, 4px) no-repeat;
+}
+.settings__slider::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: var(--set-slider-thumb, 14px);
+  height: var(--set-slider-thumb, 14px);
+  background: var(--accent);
+  border: none;
+  border-radius: 50%;
+}
+.settings__slider::-moz-range-track {
+  height: var(--set-slider-thumb, 14px);
+  background: linear-gradient(var(--bg-active), var(--bg-active)) center / 100% var(--set-slider-track, 4px) no-repeat;
+}
+.settings__slider::-moz-range-thumb {
+  width: var(--set-slider-thumb, 14px);
+  height: var(--set-slider-thumb, 14px);
+  background: var(--accent);
+  border: none;
+  border-radius: 50%;
+}
+.settings__value, .settings__range { font-size: 11px; color: var(--fg-dim); font-variant-numeric: tabular-nums; }
+.settings__hint { grid-column: 1 / -1; font-size: 11px; line-height: 1.4; color: var(--fg-dim); }
+.settings__hint--bad { color: #e5534b; }
+.settings__later { font-size: 11px; color: var(--fg-dim); font-style: italic; }
+/* The 「没有匹配的设置项」 state is the shared `.emptystate` block: §5.6's three cells
+   (标题 / 说明 / 主行动) are props of `EmptyState`, not a second style here. */
+.settings__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+  height: var(--set-foot-h, 56px);
+  padding: 0 14px;
+  border-top: 1px solid var(--border);
+}
+.settings__foot > .settings__btn:last-child { margin-left: auto; }
+.settings__btn {
+  height: var(--set-ctrl-h, 28px);
+  padding: 0 12px;
+  font-size: 12px;
+  color: var(--fg);
+  background: var(--bg-activity);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.settings__btn:hover { background: var(--bg-active); }
+/* 《02》: 「恢复默认设置（弱化）」 — it is destructive, so it must not read as the
+   primary path; only 完成 carries the accent. */
+.settings__btn--quiet { color: var(--fg-dim); background: transparent; border-color: transparent; }
+.settings__btn--quiet:hover { color: var(--fg); background: var(--bg-hover); border-color: var(--border); }
+.settings__btn--go { background: var(--accent); border-color: var(--accent); color: var(--fg-on-accent); }
+.settings__btn--danger { background: var(--accent); border-color: var(--accent); color: var(--fg-on-accent); }
+/* §5.4 「reset-confirm」: the question replaces the button in the same foot, so the
+   answer is never a second dialog the user has to find. */
+.settings__confirm { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.settings__confirm-text { font-size: 11.5px; line-height: 1.4; color: var(--fg-dim); }
+.settings__foot-note {
+  flex: 1;
+  align-self: center;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--fg-dim);
+}
+
+/* ---------------- keymap tab (FR-set-02, M8 · B57) ---------------- */
+/* The 键位 table has three columns per row (command / chords / other platform),
+   so the dialog needs more width than the form does. */
+.settings[data-tab="keymap"] { width: min(var(--set-keymap-w, 880px), var(--set-vw-max, 92vw)); }
+.keymap { padding-top: 2px; }
+.keymap__intro {
+  margin: 6px 0 8px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--fg-dim);
+}
+.keymap__row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(190px, auto) minmax(150px, auto);
+  gap: 4px 12px;
+  align-items: baseline;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--bg-hover);
+}
+.keymap__cmd { display: flex; align-items: baseline; gap: 6px; }
+.keymap__label { font-size: 12.5px; color: var(--fg); }
+.keymap__tag {
+  font-size: 10px;
+  padding: 1px 5px;
+  color: var(--fg-dim);
+  background: var(--bg-window);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 2px);
+}
+.keymap__keys { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.keymap__chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.keymap__kbd {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 1px 6px;
+  color: var(--fg);
+  background: var(--bg-window);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 2px);
+  box-shadow: inset 0 -1px 0 var(--bg-active);
+}
+.keymap__other { font-size: 11.5px; color: var(--fg-dim); }
+.keymap__note {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--fg-dim);
+}
+
+/* ---------------- 关于页 (F-16 品牌层, 《01》 §6.3) ------------------- */
+/* The page states only what `bridge().appInfo()` reports, so it needs no metrics of its
+   own: the row height follows the type instead of a `--set-*` constant no document states
+   (the dialog is already 760×620 — 《02》 gives 关于 no size of its own). */
+.about { max-width: 460px; }
+.about__brand { font-size: 17px; }
+.about__desc {
+  margin: 10px 0 14px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--fg-dim);
+}
+.about__rows { margin: 0; display: grid; gap: 2px; }
+.about__row {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--bg-hover);
+}
+.about__k { flex: none; width: 84px; font-size: 11.5px; color: var(--fg-faint); }
+.about__v { margin: 0; font-family: var(--font-mono); font-size: 11.5px; color: var(--fg); }
+
+/* ── M10: Mobile responsive shell (§5.5, FR-mob-01..05) ─────────────────────── */
+
+/*
+  Responsive shell (优化设计文档 §5.5.1, F-02 / F-03).
+
+  Two independent axes, and the whole point of the rewrite is that they stay apart:
+
+    shell  — `.app[data-ui-mode="mobile"]`: the mobile toolbar owns the top of the
+             window. Only the bridge can answer this, so every phone-only hiding
+             rule hangs on the attribute and never on a media query. A 580px
+             desktop window (`minWidth: 560`) keeps MenuBar / TabBar / StatusBar:
+             hiding them there left the app without any way to open, save or close
+             anything (F-02).
+    width  — written by `src/app/breakpoints.ts`, which owns the thresholds: the
+             statusbar element carries the resulting tier as `data-status`, the
+             sidebar clamps its own width inline, and the minimap is drawn or not
+             drawn in JS. No second copy of a threshold can disagree with markup.
+
+  The statusbar is never `display:none` outside the mobile shell (F-03): it is the
+  only permanent entry point for 模式切换 / 缩放 / 行列, and it shrinks by priority
+  in the DOM instead of vanishing.
+*/
+
+/* Desktop never reserves space for the mobile toolbar. */
+.mob-toolbar { display: none; }
+
+/* Over-the-top chrome: the drawer's own top offset follows whoever owns the top. */
+.app { --drawer-top: calc(var(--menu-h, 28px) + var(--tab-h, 35px)); }
+.app[data-ui-mode="mobile"] { --drawer-top: 56px; }
+
+/* ---------------- mobile shell (bridge-reported, any width) ---------------- */
+.app[data-ui-mode="mobile"] .menubar { display: none; }
+.app[data-ui-mode="mobile"] .tabbar { display: none; }
+
+/* MobileToolbar: fixed top bar, 56px */
+.app[data-ui-mode="mobile"] .mob-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 110;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--mob-bar-h, 56px);
+  padding: 0 8px;
+  background: var(--bg-tabs, var(--bg-window));
+  border-bottom: 1px solid var(--border);
+  box-sizing: border-box;
+}
+
+/* F-13 (§5.1.3, 《02》 §6): the bar stays 56px, but every control inside it is a
+   40px visual box with a 44x44 hot zone. Two numbers, on purpose — 《02》 asks for
+   「视觉 38–40px，实际热区 44×44」, so the box is what the eye reads and the
+   pseudo-element is what the thumb hits. Both come from `mobileLayout.ts`
+   (ruling 19); the literals are fallbacks for a shell that mounts without it.
+   The zone is allowed to overflow the 40px box because no sibling is nearer than
+   46px centre-to-centre (40 + 6px gap, then 52 for the mode trio at 4px gaps), so
+   two 44px zones can never overlap; and `top`/`bottom` keep it inside the bar so a
+   tap 2px under the toolbar still reaches the first text line instead of 保存. */
+.app[data-ui-mode="mobile"] .mob-toolbar__btn {
+  position: relative;
+  flex: 0 0 auto;
+  width: var(--mob-btn, 40px);
+  height: var(--mob-btn, 40px);
+  border: none;
+  background: transparent;
+  color: var(--fg);
+  font-size: 16px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.app[data-ui-mode="mobile"] .mob-toolbar__btn::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 50%;
+  width: var(--mob-touch, 44px);
+  height: var(--mob-touch, 44px);
+  transform: translateX(-50%);
+}
+.app[data-ui-mode="mobile"] .mob-toolbar__btn:active { background: var(--bg-hover); }
+.app[data-ui-mode="mobile"] .mob-toolbar__btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The title is a button now (F-13: clicking it was a no-op). It owns the leftover
+   width, so it is also the one control that cannot be covered by a neighbour's hot
+   zone; its own zone is centred in whatever width flex leaves it. */
+.app[data-ui-mode="mobile"] .mob-toolbar__title {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: var(--mob-btn, 40px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  padding: 0 4px;
+  border-radius: 6px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.app[data-ui-mode="mobile"] .mob-toolbar__title::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 0;
+  right: 0;
+  min-width: var(--mob-touch, 44px);
+  height: var(--mob-touch, 44px);
+}
+.app[data-ui-mode="mobile"] .mob-toolbar__title[aria-disabled="true"] { cursor: default; }
+.app[data-ui-mode="mobile"] .mob-toolbar__title:active:not([aria-disabled="true"]) { background: var(--bg-hover); }
+.app[data-ui-mode="mobile"] .mob-toolbar__title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.app[data-ui-mode="mobile"] .mob-toolbar__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app[data-ui-mode="mobile"] .mob-toolbar__count {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-dim);
+  background: var(--bg-hover);
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+.app[data-ui-mode="mobile"] .mob-toolbar__caret { flex: 0 0 auto; color: var(--fg-dim); }
+
+.app[data-ui-mode="mobile"] .mob-toolbar__modes {
+  display: flex;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.app[data-ui-mode="mobile"] .mob-toolbar__mode {
+  position: relative;
+  width: var(--mob-btn, 40px);
+  height: var(--mob-btn, 40px);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-window);
+  color: var(--fg-dim);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.app[data-ui-mode="mobile"] .mob-toolbar__mode::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 50%;
+  width: var(--mob-touch, 44px);
+  height: var(--mob-touch, 44px);
+  transform: translateX(-50%);
+}
+/* 《02》 §6: active mode is an accent fill with inverted ink, not a border tint. */
+.app[data-ui-mode="mobile"] .mob-toolbar__mode.active {
+  background: var(--accent);
+  color: var(--fg-on-accent);
+  border-color: var(--accent);
+}
+.app[data-ui-mode="mobile"] .mob-toolbar__mode:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The mobile shell has the toolbar, so the statusbar's content lives there. This
+   is the only case where the statusbar is hidden at all (§5.5.1). */
+.app[data-ui-mode="mobile"] .statusbar { display: none; }
+
+/* ---------------- mobile quick-format bar (F-23, 《01》 §6.3) ----------------
+   Sits at the bottom edge, i.e. right above the soft keyboard, because the thumb's
+   home position is the whole reason the bar exists. It reuses the toolbar's 40px visual
+   box and 44×44 hot zone (one touch language for the shell) but is 48px tall: this bar
+   buys its room from the editing surface, so the shorter it can be the better. */
+.mob-format { display: none; }
+.app[data-ui-mode="mobile"] .mob-format {
+  position: sticky;
+  bottom: 0;
+  z-index: 110;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 4px;
+  height: var(--mob-fmt-bar-h, 48px);
+  padding: 0 8px env(safe-area-inset-bottom, 0px);
+  background: var(--bg-tabs, var(--bg-window));
+  border-top: 1px solid var(--border);
+  box-sizing: content-box;
+}
+.app[data-ui-mode="mobile"] .mob-format__btn {
+  position: relative;
+  flex: 0 0 auto;
+  width: var(--mob-btn, 40px);
+  height: var(--mob-btn, 40px);
+  border: none;
+  background: transparent;
+  color: var(--fg);
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+/* 48px bar, 44px zone: 2px top and bottom, so two neighbouring zones still cannot
+   overlap (the buttons are ≥44px centre-to-centre once the 4px gap is added). */
+.app[data-ui-mode="mobile"] .mob-format__btn::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 50%;
+  width: var(--mob-touch, 44px);
+  height: var(--mob-touch, 44px);
+  transform: translateX(-50%);
+}
+.app[data-ui-mode="mobile"] .mob-format__btn:active { background: var(--bg-hover); }
+.app[data-ui-mode="mobile"] .mob-format__btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* FR-nav-06: a format command with no editor to act on stays in the row (the user learns
+   the action exists) but reads as inert instead of looking tappable. */
+.app[data-ui-mode="mobile"] .mob-format__btn[data-enabled="0"] {
+  color: var(--fg-faint);
+  cursor: default;
+}
+.app[data-ui-mode="mobile"] .app__body {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* ---------------- mobile tab sheet (F-13, 《02》 §7) --------------------------
+   The sheet is the answer to 「多标签时没有标签选择器」, so its rules are the
+   artboard's numbers: 16px top radius, 38x4 handle, 49px rows, 32px footer buttons.
+   Only the footer button is below the 44px touch floor, and it gets the same
+   pseudo-element hot zone the toolbar uses — the artboard's 32px is a visual height,
+   not permission to ship a 32px target.
+
+   Layers: 150/151 sit above the 110 toolbar (the caret that opened the sheet must
+   read as *opened*, and the scrim has to cover it) and below the 200 toast, because
+   a 关闭全部 that turns into an undo toast has to stay visible while the sheet is up. */
+.mob-sheet-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(0, 0, 0, 0.42);
+}
+.mob-sheet {
+  position: relative;
+  z-index: 151;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: var(--mob-sheet-max-h, 60vh);
+  background: var(--bg-dialog);
+  border-top: 1px solid var(--border);
+  border-radius: var(--mob-sheet-radius, 16px) var(--mob-sheet-radius, 16px) 0 0;
+  box-shadow: var(--shadow);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  animation: mob-sheet-in 0.16s ease-out;
+}
+@keyframes mob-sheet-in {
+  from { transform: translateY(12px); opacity: 0.6; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mob-sheet { animation: none; }
+}
+.mob-sheet__handle {
+  flex: 0 0 auto;
+  display: block;
+  width: var(--mob-handle-w, 38px);
+  height: var(--mob-handle-h, 4px);
+  margin: 8px auto 4px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+.mob-sheet__head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 8px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.mob-sheet__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.mob-sheet__count {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-dim);
+  background: var(--bg-hover);
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+.mob-sheet__x {
+  position: relative;
+  margin-left: auto;
+  width: var(--mob-btn, 40px);
+  height: var(--mob-btn, 40px);
+  border: none;
+  background: transparent;
+  color: var(--fg-dim);
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.mob-sheet__x::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--mob-touch, 44px);
+  height: var(--mob-touch, 44px);
+  transform: translate(-50%, -50%);
+}
+.mob-sheet__x:hover { background: var(--bg-hover); color: var(--fg); }
+.mob-sheet__x:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mob-sheet__list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0 8px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.mob-sheet__item { display: flex; align-items: center; }
+/* The row and its closer are separate buttons (《02》: 「脏点与关闭分离，避免误触」),
+   so the 49px height is on the row and the closer stretches to match it. */
+.mob-sheet__row {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--mob-row-h, 49px);
+  padding: 0 4px 0 16px;
+  border: none;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.mob-sheet__item .mob-sheet__row:active { background: var(--bg-hover); }
+.mob-sheet__row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* The current tab is accent ink + a check, not an accent fill: a full-width accent
+   bar would fight the 脏点 for attention and drop `--fg` onto the accent fill. */
+.mob-sheet__item[data-active="1"] .mob-sheet__row { color: var(--accent); font-weight: 600; }
+.mob-sheet__item[data-active="1"] .mob-sheet__row .mob-sheet__ico { color: var(--accent); }
+.mob-sheet__ico { flex: 0 0 auto; color: var(--fg-dim); }
+.mob-sheet__name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mob-sheet__dirty {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+.mob-sheet__check { color: var(--accent); }
+.mob-sheet__rowx {
+  position: relative;
+  flex: 0 0 auto;
+  width: var(--mob-touch, 44px);
+  align-self: stretch;
+  border: none;
+  background: transparent;
+  color: var(--fg-dim);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.mob-sheet__rowx:hover { background: var(--bg-hover); color: var(--fg); }
+.mob-sheet__rowx:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mob-sheet__foot {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+}
+.mob-sheet__btn {
+  position: relative;
+  flex: 1 1 0;
+  height: var(--mob-sheet-btn-h, 32px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control, 4px);
+  background: var(--bg-window);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.mob-sheet__btn::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--mob-touch, 44px);
+  height: var(--mob-touch, 44px);
+  transform: translate(-50%, -50%);
+}
+.mob-sheet__btn:hover:not(:disabled) { background: var(--bg-hover); }
+.mob-sheet__btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mob-sheet__btn:disabled { color: var(--fg-faint); border-color: var(--border); cursor: default; }
+
+/* ---------------- mobile overflow menu (F-13, 《02》 §6 「设置/导出/查找收进 ⋯」) --
+   Hung from the toolbar so it inherits `--mob-bar-h`; 160 keeps it over the bar's own
+   110 and under the sheet, which is mounted as a sibling of the bar. */
+.mob-toolbar__more { position: relative; flex: 0 0 auto; }
+.mob-menu {
+  position: absolute;
+  top: var(--mob-bar-h, 56px);
+  right: 0;
+  z-index: 160;
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  max-width: calc(100vw - 16px);
+  padding: 4px 0;
+  background: var(--bg-dialog);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.mob-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--mob-touch, 44px);
+  padding: 0 12px;
+  border: none;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.mob-menu__item:active { background: var(--bg-hover); }
+.mob-menu__item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mob-menu__item[aria-disabled="true"] { color: var(--fg-faint); cursor: default; background: transparent; }
+.mob-menu__label { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mob-menu__accel { flex: 0 0 auto; font-family: var(--font-mono); font-size: 11px; color: var(--fg-dim); }
+
+/* ---------------- sidebar as a drawer (mobile shell + narrow desktop) -------- */
+/* `.app[data-drawer="true"]` is written by App for both cases: the mobile shell,
+   and a desktop window too narrow to give 220px to the sidebar and still keep the
+   editor usable. Over the top of the editor is always better than a 60px editor. */
+.app[data-drawer="true"] .app__body .sidebar {
+  position: fixed;
+  top: var(--drawer-top);
+  left: 0;
+  width: 80%;
+  max-width: 320px;
+  height: calc(100vh - var(--drawer-top));
+  z-index: 105;
+  transform: translateX(-100%);
+  transition: transform 0.22s ease;
+  box-shadow: 4px 0 24px rgba(0, 0, 0, 0.28);
+}
+.app[data-drawer="true"] .app__body .sidebar[data-drawer-open="true"] {
+  transform: translateX(0);
+}
+.app[data-drawer="true"] .app__body .sidebar__resizer { display: none; }
+
+/* Scrim behind the drawer; clicking it closes the drawer (see Sidebar). */
+.app[data-drawer="true"] .app__body::before {
+  content: "";
+  position: fixed;
+  inset: var(--drawer-top) 0 0 0;
+  background: rgba(0, 0, 0, 0.42);
+  z-index: 104;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+}
+.app[data-drawer="true"] .app__body[data-drawer-open="true"]::before {
+  pointer-events: auto;
+  opacity: 1;
+}
+
+/* ---------------- statusbar decoration per tier ---------------- */
+/* Nothing here may hide a command entry point: the cells the statusbar drops are
+   removed in statusbar.tsx (where a test can see them) from the same functions that
+   decide the tier, which the element then carries as `data-status`. This layer only
+   trims decoration so the kept cells stay on one line. */
+.statusbar[data-status="compact"] .statusbar__logo,
+.statusbar[data-status="minimal"] .statusbar__logo { display: none; }
+
+.statusbar[data-status="compact"] .statusbar__path,
+.statusbar[data-status="minimal"] .statusbar__path { max-width: 30vw; }
+
+@media (prefers-reduced-motion: reduce) {
+  .app[data-drawer="true"] .app__body .sidebar { transition: none; }
+  .app[data-drawer="true"] .app__body::before { transition: none; }
+}

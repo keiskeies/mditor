@@ -1,0 +1,62 @@
+/* MDitor Light — semantic override only (components have zero theme branches).
+   Values are §5.3.4: every text/syntax colour here clears 4.5:1 against the
+   surface it actually sits on, which the previous One Light port did not (§3.2 F-04). */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg-window: #f6f7f9;
+  --bg-editor: #ffffff;
+  --bg-side: #f1f3f5;
+  --bg-tabs: #e9ecef;
+  --bg-activity: #f3f4f6;
+  --bg-hover: #e9ecef;
+  --bg-active: #dde1e6;
+  --bg-dialog: #ffffff;
+
+  --fg: #24292f;
+  --fg-dim: #57606a;
+  --fg-faint: #6e7781;
+  --fg-on-accent: #ffffff;
+
+  --border: #d0d7de;
+  --border-strong: #7d8590;
+
+  --accent: #0969da;
+  --success: #1a7f37;
+  --warn: #9a6700;
+  --error: #cf222e;
+
+  --brand-mark-a: #4c9aff;
+  --brand-mark-b: #0a5cc2;
+
+  --scrollbar: #c7ccd1;
+  --shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
+
+  --editor-selection: #b6d7ff;
+  --editor-selection-blur: #dbeafe;
+  --editor-active-line: #f6f8fa;
+  --editor-caret: #0969da;
+  --editor-gutter-fg: #57606a;
+  --editor-search-match: rgba(9, 105, 218, 0.16);
+  --editor-search-current: #0969da;
+  --editor-search-current-fg: #ffffff;
+
+  --syn-comment: #5c6673;
+  --syn-keyword: #8250df;
+  --syn-string: #116329;
+  --syn-number: #953800;
+  --syn-function: #0550ae;
+  --syn-variable: #cf222e;
+  --syn-operator: #0b6b7a;
+  --syn-code-span: #cf222e;
+  --syn-marker: #646e7d;
+
+  --syn-heading: #0550ae;
+  --syn-strong: #953800;
+  --syn-em: #8250df;
+  --syn-code: #cf222e;
+  --syn-link: #0b6b7a;
+  --syn-quote: #57606a;
+  --syn-list: #8250df;
+  --syn-hr: #646e7d;
+}

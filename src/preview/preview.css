@@ -1,0 +1,507 @@
+/* Preview pane (§7.4.3 typography, FR-pv-01 element set). */
+.preview-pane {
+  /* The preview is the *flexible* half of the split: the text half carries an explicit
+     `flex-basis: ratio*100%` with `flex-grow: 0` (see EditorArea), and this pane takes
+     whatever is left. That asymmetry is deliberate — if both halves grew, the leftover
+     after the minimap and divider would be split between them and the divider would
+     move at half the pointer's speed while sitting a constant ~91px right of it (B65). */
+  flex: 1 1 0%;
+  min-height: 0;
+  /* B64 (user report, 2026-10-27): `min-width: 0` let this half be squeezed to nothing,
+     which is how the toolbar ended up breaking 「跟随滚动」 one CJK glyph per line. The
+     floor now comes from `previewLayout.ts` as an inline style (ruling 19: a number that
+     only exists in CSS is invisible to the tests), and the button rule below is what
+     stops a label wrapping at all. Consequence, worth knowing: once the floor binds,
+     `splitRatio` can no longer be honoured exactly and the divider stops tracking the
+     pointer 1:1 — that is the floor doing its job, and the drag de-clamps as soon as the
+     pointer comes back. */
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-editor);
+  position: relative;
+}
+.preview-pane__bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  /* §5.1.3 「工具条（预览） | 32px」. Was 26px, which left no room for a 24px-tall
+     button (F-11): the label had to fit the whole hot zone. The bar is `flex: 0 0 auto`
+     so the body below just gets 6px less. */
+  height: 32px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-side);
+  color: var(--fg-dim);
+  font-size: calc(var(--ui-font-size) - 1px);
+  flex: 0 0 auto;
+  /* B64: the row never wraps and, if the pane is still narrower than the controls
+     (English labels need ~340px), it scrolls sideways instead of spilling out or
+     stacking. 32px is a single row by construction; the overflow is the honest
+     fallback, and the scrollbar stays hidden because a 32px bar has no room for one. */
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.preview-pane__bar::-webkit-scrollbar {
+  display: none;
+}
+.preview-pane__bar button {
+  color: var(--fg-dim);
+  border-radius: 4px;
+  /* §5.1.3 「按钮热区 24×24」 (F-11): the bar is 32px, so the label gets a 24px-tall
+     box with 4px of breathing room above and below. `min-width` matters for the icon
+     buttons — 「A−」 is narrower than 24px at 12px type. */
+  min-height: 24px;
+  min-width: 24px;
+  padding: 0 6px;
+  /* B64: the two fixes for the vertical label stack. Flex items default to
+     `flex-shrink: 1`, and CJK text has no break opportunity other than between
+     characters, so a squeezed 「跟随滚动」 became four lines. The labels now keep
+     their natural width and never break; `A−` / `A+` were already safe. */
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.preview-pane__bar button:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.preview-pane__bar button.is-on {
+  color: var(--accent);
+}
+/* F-05 (§3.2 / 页面设计稿 artboard 3): 「⋯」 hangs a popup off a 32px row that is itself
+   a horizontal scroll container. An open menu must not be clipped by that container,
+   so the overflow is released while it is showing — the same trade the menu bar makes
+   (`.menu` in app.css). The band markup already puts every control inside the row at
+   that width, so nothing is lost by not scrolling for the moment. */
+.preview-pane__bar[data-more="open"] {
+  overflow: visible;
+}
+/* The group is the unit the band logic moves: `flex: 0 0 auto` because a shrunken
+   group re-creates B64 (CJK labels have no break opportunity, so a squeezed
+   「跟随滚动」 stacked one glyph per line). The 1px rule is the visual group separator
+   the mockup draws between 字号步进 / 开关. */
+.preview-pane__group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+.preview-pane__group + .preview-pane__group {
+  border-left: 1px solid var(--border);
+  margin-left: 2px;
+  padding-left: 6px;
+}
+.preview-pane__title {
+  flex: 0 0 auto;
+  color: var(--fg-dim);
+  padding-right: 2px;
+}
+/* The `100%` between A− and A+ (F-05: 「A− 100% A+」). Fixed-ish width so stepping the
+   scale does not shove the rest of the row sideways; tabular figures so 100%/110% align. */
+.preview-pane__readout {
+  flex: 0 0 auto;
+  min-width: 38px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-dim);
+}
+.preview-pane__switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+/* F-05's second channel: 「仅用文字变蓝表示开启」 is SC 1.4.1 single-colour encoding, so
+   the switch carries a box that is visibly ticked when on. The box alone is what the
+   icon band shows, which is why it must read at 12px and keep its own border. */
+.preview-pane__box {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  position: relative;
+}
+.preview-pane__switch.is-on .preview-pane__box {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.preview-pane__switch.is-on .preview-pane__box::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 1px;
+  width: 3px;
+  height: 6px;
+  border: solid var(--fg-on-accent);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+/* 「⋯」 and its popup. `.preview-pane__more` is the positioning context so the menu
+   opens under the button, right-aligned to the end of the bar. */
+.preview-pane__more {
+  position: relative;
+  flex: 0 0 auto;
+}
+.preview-more {
+  position: absolute;
+  top: calc(100% + 2px);
+  right: 0;
+  z-index: 40;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  background: var(--bg-side);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.preview-more__row {
+  text-align: left;
+}
+.preview-more .preview-pane__group {
+  justify-content: flex-start;
+}
+.preview-more__sep {
+  height: 1px;
+  background: var(--border);
+  margin: 2px 4px;
+}
+/* B64: `.preview-pane__spacer` was rendered with no CSS rule at all, so the stats
+   badge never reached the right end of the bar. A flexible spacer puts it there when
+   there is room and collapses to zero when the controls fill the pane, so the badge
+   is never stranded off-screen inside the overflow. */
+.preview-pane__spacer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.preview-pane__stats {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+/* F-06: `.preview-pane__body` is the query container. In Split the pane is half a
+   window, so a 1440px window can still hand the text 500px — the reading shape has
+   to follow the *pane*, which is what `@container` below does and `@media` cannot. */
+.preview-pane__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  container-type: inline-size;
+  container-name: md-preview;
+}
+
+/* §7.4.3 默认左对齐 + 48px 内边距；F-06 把可选居中列从 46em 收到 40em（《01》§5.3.2
+   「行宽 | 正文 max-width: 40em | ≈80 拉丁字符 / 40 汉字，满足 WCAG 1.4.8」）。The cap is
+   `em` so it tracks the reader's own A−/A+ scale: the *character* count WCAG counts
+   stays constant while the absolute width grows with the type.
+   The padding stays in this file (not a custom property) because
+   tests/p0-theme-tokens.test.ts reads this stylesheet as a *consumer* of the theme
+   layer: every `var(--…)` here must be a declared theme token. */
+.preview-doc {
+  padding: 24px 48px 96px;
+  max-width: 100%;
+  color: var(--fg);
+  /* F-07 (§5.3.2 「预览正文 | 阅读字体 | 16 / 1.7 | 阅读态」): the preview is a reading
+     surface, not chrome, so it reads from `--font-read` rather than inheriting the UI
+     stack from `body`. Headings and paragraphs below inherit it, which is the whole
+     answer to F-07's 「同一份文档在两种阅读态下字形不同」. Inline code opts back out to
+     `--font-mono` further down, as it should. */
+  font-family: var(--font-read);
+  /* FR-mode-07: preview has its own font scale, independent of the editor */
+  font-size: calc((var(--ed-font-size) + 2px) * var(--preview-font-scale, 1));
+  line-height: 1.7;
+  word-wrap: break-word;
+}
+/* 「居中排版」: the cap plus the centring are one decision, so they live in one class.
+   Below 520px the pane is narrower than 40em of our own type (16px × 40 = 640px), so
+   the cap is inert there by arithmetic — 《01》§5.2.2's 「容器窄于 520px 时取消居中」
+   needs no override, only the padding in the container query below changes. */
+.preview-doc--narrow {
+  max-width: 40em;
+  margin-inline: auto;
+}
+/* 「容器窄于 520px 时取消居中并减小内边距」（《01》§5.2.2）。Only the padding changes
+   here: the cap and the centring belong to the 「居中排版」 switch, and an
+   `@container` rule that turned the switch off would silently override the user. */
+@container md-preview (max-width: 519px) {
+  .preview-doc {
+    padding: 20px 28px 72px;
+  }
+}
+.preview-block {
+  margin: 0;
+}
+.preview-block + .preview-block {
+  margin-top: 0.9em;
+}
+
+/* headings — §5.3.5: a heading is *not* a link, so it keeps the body colour and
+   carries its weight/size instead of the accent hue. */
+.preview-doc .mditor-h,
+.preview-doc h1,
+.preview-doc h2,
+.preview-doc h3,
+.preview-doc h4,
+.preview-doc h5,
+.preview-doc h6 {
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--fg);
+  margin: 1.2em 0 0.5em;
+  scroll-margin-top: 8px;
+}
+/* F-06: 「h1/h2 可加 2px accent 左规则」 replaces the old `border-bottom`, which made the
+   biggest text on the page look like a clickable card header. A left rule keeps the
+   separation without the underline affordance, and `border-left` + padding costs no
+   vertical space, so a heading cannot end up closer to the paragraph below it than to
+   the one above. */
+.preview-doc h1 {
+  font-size: 1.9em;
+  border-left: 2px solid var(--accent);
+  padding-left: 0.4em;
+}
+.preview-doc h2 {
+  font-size: 1.5em;
+  border-left: 2px solid var(--accent);
+  padding-left: 0.4em;
+}
+.preview-doc h3 { font-size: 1.25em; }
+.preview-doc h4 { font-size: 1.1em; }
+.preview-doc h5, .preview-doc h6 { font-size: 1em; color: var(--fg-dim); }
+
+/* inline */
+.preview-doc strong { font-weight: 700; }
+.preview-doc em { font-style: italic; }
+.preview-doc del { text-decoration: line-through; color: var(--fg-dim); }
+.preview-doc a {
+  color: var(--syn-link);
+  text-decoration: none;
+}
+.preview-doc a:hover { text-decoration: underline; }
+.preview-doc code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--bg-hover);
+  color: var(--syn-code-span);
+  border-radius: 3px;
+  padding: 0.1em 0.35em;
+}
+.preview-doc hr {
+  height: 1px;
+  border: 0;
+  background: var(--border);
+  margin: 1.4em 0;
+}
+
+/* blockquote */
+.preview-doc blockquote {
+  margin: 0;
+  padding: 0.2em 1em;
+  border-left: 3px solid var(--border-strong);
+  color: var(--fg-dim);
+  background: color-mix(in srgb, var(--bg-side) 60%, transparent);
+}
+.preview-doc blockquote > p { margin: 0.35em 0; }
+
+/* lists + tasks */
+.preview-doc ul,
+.preview-doc ol {
+  margin: 0;
+  padding-left: 1.6em;
+}
+.preview-doc li { margin: 0.15em 0; }
+.preview-doc li.task-list-item {
+  list-style: none;
+  margin-left: -1.2em;
+}
+.preview-doc li.task-list-item input[type="checkbox"] {
+  margin-right: 0.5em;
+  accent-color: var(--accent);
+  cursor: pointer;
+  vertical-align: baseline;
+  /* The box mirrors the document and must never hold state of its own. Making it
+     hit-test-transparent hands the real-browser click to the list item, where the
+     write-back handler lives (safety.ts explains why `disabled` was wrong). */
+  pointer-events: none;
+}
+.preview-doc li.task-list-item {
+  cursor: pointer;
+}
+.preview-doc li.mditor-task--done { color: var(--fg-dim); }
+
+/* code blocks (§7.4.3 copy button) */
+.preview-doc pre {
+  position: relative;
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--bg-side);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: auto;
+  font-size: 0.92em;
+  line-height: 1.5;
+}
+.preview-doc pre code {
+  background: none;
+  color: var(--fg);
+  padding: 0;
+  font-size: inherit;
+}
+.preview-doc .mditor-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--fg-dim);
+  background: var(--bg-hover);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.preview-doc pre:hover .mditor-copy { opacity: 1; }
+.preview-doc .mditor-copy:hover { color: var(--fg); background: var(--bg-active); }
+
+/* tables */
+/* F-06: the scroll box used to be the `<table>` itself (`display:block; overflow:auto`).
+   A block-level table still lays its rows out as a table, so the two behaviours fought:
+   the box scrolled when it could, and squeezed the CJK columns to 2–3 glyphs when it
+   could not (《01》F-06 图 9 的「构/造」). The wrapper added by `decorateTables()` takes
+   the scrolling; the table goes back to being a table and gets `min-width:max-content`
+   so it refuses to shrink below its own content — too-wide now means a scrollbar, never
+   a glyph stack. */
+.preview-doc .table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.preview-doc table {
+  border-collapse: collapse;
+  margin: 0;
+  min-width: max-content;
+  max-width: none;
+}
+.preview-doc th,
+.preview-doc td {
+  border: 1px solid var(--border);
+  padding: 5px 10px;
+  white-space: nowrap;
+}
+.preview-doc th {
+  background: var(--bg-side);
+  font-weight: 600;
+}
+.preview-doc tr:nth-child(2n) td { background: color-mix(in srgb, var(--bg-side) 45%, transparent); }
+/* 「容器 <480px 时切换为堆叠行（每行显示"列名：值"）」（《01》§5.2.2）。A 5-column table in
+   a 400px pane is unreadable however it scrolls, so each row becomes a card and the
+   column name is `data-md-col` on each `<td>` (stamped from its header cell by
+   `decorateTables()`) surfaced through `content:`. The header row itself leaves the
+   layout: its text is now inside every card. */
+@container md-preview (max-width: 479px) {
+  .preview-doc table,
+  .preview-doc thead,
+  .preview-doc tbody,
+  .preview-doc tr,
+  .preview-doc th,
+  .preview-doc td {
+    display: block;
+    width: auto;
+    min-width: 0;
+  }
+  .preview-doc .table-scroll {
+    overflow-x: visible;
+  }
+  .preview-doc thead {
+    /* Visually hidden, not `display:none`: the column names stay in the DOM (and in
+       the accessible tree) for a screen reader walking the table, even though each
+       card now prints its own label. No offsets: an absolutely positioned box keeps
+       its static position, so this cannot scroll the pane. */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .preview-doc tr {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    margin-bottom: 6px;
+    padding: 2px 0;
+  }
+  .preview-doc tr:nth-child(2n) td { background: transparent; }
+  .preview-doc td {
+    border: 0;
+    padding: 2px 10px;
+    white-space: normal;
+    word-break: normal;
+  }
+  .preview-doc td::before {
+    content: attr(data-md-col) "：";
+    color: var(--fg-dim);
+    font-weight: 600;
+  }
+  .preview-doc td[data-md-col=""]::before,
+  .preview-doc td:not([data-md-col])::before {
+    content: none;
+  }
+}
+/* table alignment: markdown-it's inline style is stripped by the sanitizer
+   (FR-pv-04) and re-expressed as a class by safety.ts */
+.preview-doc .mditor-al-left   { text-align: left; }
+.preview-doc .mditor-al-center { text-align: center; }
+.preview-doc .mditor-al-right  { text-align: right; }
+.preview-doc .mditor-al-start  { text-align: start; }
+.preview-doc .mditor-al-end    { text-align: end; }
+
+/* images (FR-pv-01 placeholder / FR-pv-03 asset uri) */
+.preview-doc .mditor-img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+.preview-doc .mditor-img--broken {
+  border: 1px dashed var(--border);
+  background: var(--bg-side);
+  min-width: 120px;
+  min-height: 24px;
+  padding: 2px 6px;
+  color: var(--fg-dim);
+}
+
+/* footnotes */
+.preview-doc .footnotes {
+  margin-top: 1.6em;
+  border-top: 1px solid var(--border);
+  font-size: 0.9em;
+  color: var(--fg-dim);
+}
+.preview-doc .footnote-backref { text-decoration: none; }
+
+/* math (FR-pv-02) */
+.preview-doc .katex-display {
+  margin: 0.8em 0;
+  overflow: auto;
+}
+.preview-doc .mditor-math-error {
+  color: var(--error);
+  background: color-mix(in srgb, var(--error) 12%, transparent);
+}
+/* KaTeX's own degradation for a bad formula (throwOnError:false). Its inline
+   style is stripped by the sanitizer, so the colour comes from here. */
+.preview-doc .katex-error {
+  color: var(--error);
+  text-decoration: underline dotted var(--error);
+  cursor: help;
+}
+
+/* Active heading while sync-scrolling (§7.4.2 / §5.3.6). A wash rather than the
+   old accent竖线: a 3px bar at the text edge reads as a caret sitting in the
+   heading, and a heading is not an editable thing. The outline and the breadcrumb
+   keep the accent-styled answer for "which heading am I at". */
+.preview-doc .mditor-h.is-active {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-radius: 3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}

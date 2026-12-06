@@ -1,0 +1,6 @@
+/* MDitor Dark is the palette in tokens.css; this file exists so the theme switch
+   has an explicit target and so `[data-theme="dark"]` re-resolves the semantic
+   layer without inheriting anything from the light override. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}

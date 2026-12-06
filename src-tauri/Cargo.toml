@@ -1,0 +1,72 @@
+[package]
+name = "mditor"
+version = "0.1.0"
+description = "MDitor - a Sublime-style Markdown file tool for desktop & mobile"
+authors = ["MDitor"]
+license = "MIT"
+repository = "https://example.local/mditor"
+edition = "2021"
+# rust-version tracks the upstream floor of the tauri 2.12 line: tauri 2.12.5 and
+# tauri-runtime 2.12.2 both declare rust-version = "1.90", so the previous 1.80
+# was already unreachable through `cargo update` and only ever hid that fact.
+# M7 slice 4 (B61) is the day a new dependency surfaced it.
+rust-version = "1.90"
+
+[lib]
+name = "mditor_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "mditor"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# protocol-asset is required for `convertFileSrc` (FR-pv-03): without it the
+# `asset:` scheme is never registered, so every relative preview image resolves
+# to a URL that 404s. tauri.conf.json's `security.assetProtocol` alone does not
+# register the scheme — see tauri/src/app.rs (`#[cfg(feature = "protocol-asset")]`).
+tauri = { version = "2.12", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+# FR-tab-04: second launch must focus the existing window instead of opening a
+# second one. desktop-only (mobile targets have no second-launch argv).
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+trash = "5"
+notify = "6.1"
+regex = "1.13.1"
+ignore = "0.4.30"
+globset = "0.4.19"
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(windows)'.dependencies]
+# GetAsyncKeyState: the AcceleratorKeyPressed args carry no modifier state, so
+# Shift+F3 vs F3 has to be read from the async key state inside the hook.
+windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse"] }
+# WebView2 COM bindings (same versions tauri/wry already compile against) so
+# platform_win.rs can reach ICoreWebView2Settings3 through `with_webview`.
+webview2-com = "0.39"
+windows-core = "0.62"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# SAF: ACTION_OPEN_DOCUMENT_TREE → Uri → real path resolution.
+# Tauri mobile runtime already provides the Rust↔Kotlin IPC; the SAF adapter
+# lives in the Kotlin layer and routes through the same `add_root` / `queue_open`
+# commands the desktop single-instance path uses (FR-mob-02, FR-tab-04 mobile).
+tauri = { version = "2.12", features = ["protocol-asset"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+tauri = { version = "2.12", features = ["protocol-asset"] }
+
+[profile.release]
+codegen-units = 16
+lto = "thin"
+panic = "abort"
+strip = true

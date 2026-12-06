@@ -1,0 +1,68 @@
+/* highlight.js theme mapped onto the syntax tokens (§5.3.3: one syntax layer for
+   the CodeMirror highlight style, the live decorations and hljs, so a fenced block
+   in the preview and the same fence in source mode agree). Works for both themes
+   because every colour comes from a var(). */
+.hljs {
+  color: var(--fg, #d9dee5);
+  background: transparent;
+  padding: 0;
+}
+.hljs-comment,
+.hljs-quote {
+  color: var(--syn-comment, #8793a1);
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-doctag,
+.hljs-formula {
+  color: var(--syn-keyword, #c678dd);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-attribute,
+.hljs-meta .hljs-string {
+  color: var(--syn-string, #98c379);
+}
+.hljs-number {
+  color: var(--syn-number, #d19a66);
+}
+.hljs-title,
+.hljs-title.function_,
+.hljs-section,
+.hljs-name,
+.hljs-selector-id,
+.hljs-selector-class {
+  color: var(--syn-function, #61afef);
+}
+.hljs-variable,
+.hljs-template-variable,
+.hljs-tag,
+.hljs-deletion,
+.hljs-attr,
+.hljs-built_in,
+.hljs-type,
+.hljs-params {
+  color: var(--syn-variable, #e06c75);
+}
+.hljs-operator,
+.hljs-punctuation,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-link {
+  color: var(--syn-operator, #56b6c2);
+}
+.hljs-meta {
+  color: var(--fg-dim, #9aa5b1);
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: 700;
+}
+.hljs-ln-line {
+  display: block;
+}

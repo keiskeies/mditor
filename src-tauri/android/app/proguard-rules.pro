@@ -1,0 +1,3 @@
+-keep class com.tauri.** { *; }
+-keep class com.mditor.** { *; }
+-dontwarn com.tauri.**

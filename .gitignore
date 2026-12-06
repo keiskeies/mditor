@@ -1,0 +1,38 @@
+# --- build output ---------------------------------------------------------
+node_modules/
+dist/
+coverage/
+.vite/
+.vitest/
+
+# --- tauri ----------------------------------------------------------------
+src-tauri/target/
+src-tauri/Cargo.lock.bak
+# `tauri icon` regenerates the mobile icon sets from src-tauri/icons/icon.png;
+# only the desktop assets are hand-checked and tracked.
+src-tauri/icons/android/
+src-tauri/icons/ios/
+# updater signing secrets — never commit
+*.key
+*.pkey
+
+# --- scratch / logs -------------------------------------------------------
+# Root-level logs and dumps are investigation residue, not source. The forensic
+# frames the test reports cite by name + sha256 live under shots/ and must stay.
+/.tmp/
+/*.log
+/*.txt
+*.bak
+
+# --- editors / OS ---------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# --- secrets --------------------------------------------------------------
+.env
+.env.*

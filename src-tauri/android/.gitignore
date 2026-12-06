@@ -1,0 +1,14 @@
+# MDitor Android
+# Exclude Rust build artifacts and generated files
+/gradlew
+/gradlew.bat
+/.gradle/
+/app/build/
+*.apk
+*.aab
+/.idea/
+.DS_Store
+
+# Tauri-generated files (re-run `tauri android init` to regenerate)
+/app/src/main/java/com/tauri/
+/app/src/main/assets/

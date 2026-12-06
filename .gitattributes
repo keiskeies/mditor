@@ -1,0 +1,35 @@
+# Line endings are load-bearing in this repo, not cosmetic:
+#   * tests/m-doc-structure-contract.test.ts imports 《00》 and FUNCTIONAL.md with
+#     `?raw` and asserts "CR count == LF count" — i.e. those two files must stay
+#     CRLF byte-for-byte, so a checkout that normalises them fails the suite.
+#   * docs/test-reports/FUNCTIONAL.md registers sha256 for several shots/* and for
+#     the pixelcheck fixture, so any newline rewrite invalidates the evidence.
+# Everything else is LF in the repo and LF on disk on every runner.
+
+* text=auto eol=lf
+
+# --- byte-exact: hashes and the CRLF doc contract -------------------------
+/docs/**/*.md         -text
+/pixelcheck-v1028.md  -text
+/shots/**             -text
+
+# --- byte-exact by nature -------------------------------------------------
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.icns  binary
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
+*.pdf   binary
+
+# --- keep working-tree CRLF where Windows tooling expects it --------------
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+*.ps1   text eol=lf
+
+# --- never feed these to a diff -------------------------------------------
+package-lock.json -diff
+*.lock            -diff

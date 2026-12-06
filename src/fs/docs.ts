@@ -1,0 +1,698 @@
+/**
+ * Doc/file orchestration: open/save/close flows shared by UI & commands.
+ * Kept framework-free (only stores + bridge) so it is unit-testable (design doc §8.1 integration layer).
+ */
+import { bridge, isBridgeError } from "../bridge/index.js";
+import { getNavGate, mayDrainOpens } from "../bridge/navGate.js";
+import { useTabs, useUi, type TabMeta, nextTabId } from "../app/stores.js";
+import { basename } from "./pathUtil.js";
+import { t } from "../i18n/index.js";
+import { commands } from "../app/commands.js";
+import { editorSessions } from "../editor/sessions.js";
+import { liveOptionsFor } from "../editor/liveConfig.js";
+import { useSettings } from "../app/settings.js";
+import { useMode } from "../app/stores.js";
+import { useConflict } from "./conflict.js";
+import { sessionSnapshot, writeSession } from "./session.js";
+import { askDirty } from "./dirtyGuard.js";
+
+/**
+ * F-09 (体验优化设计文档 §3.3): a recents row shows *when* it was opened (artboard 1
+ * draws a 时间 column), so an entry is a path plus the moment it was touched.
+ *
+ * Older `recent.json` files hold a bare string per entry; those still open, they simply
+ * have no time (`welcomeLayout.hasRecentTime`). A path may also be handed back as an
+ * entry by the seed in `seedRecentFromSession`.
+ */
+export interface RecentEntry {
+  path: string;
+  /** `Date.now()` of the last open; absent only on entries written before F-09. */
+  t?: number;
+}
+
+/** Either spelling is accepted on read; writes always produce `RecentEntry`. */
+export type RecentItem = string | RecentEntry;
+
+export interface RecentStore {
+  recentFiles: RecentItem[];
+  recentFolders: RecentItem[];
+}
+
+const RECENT_FILES_MAX = 15;
+const RECENT_FOLDERS_MAX = 10;
+
+/** Paths in the persisted order — the shape every existing consumer reads. */
+export function recentPaths(items: readonly RecentItem[]): string[] {
+  return items.map((it) => (typeof it === "string" ? it : it.path));
+}
+
+/**
+ * The single place a new *external* open gets its timestamp (F-09, artboard 1's 时间
+ * column). Files restored from `session.json` are not external: `restoreSession`
+ * pre-seeds them through `seedRecentFromSession` and opens them with
+ * `touchRecent: false`, because six tabs opened one after another at boot would
+ * otherwise all read 「刚刚」 and the order the user actually worked in would be gone.
+ */
+export function openRecentFiles(now: number, items: readonly RecentItem[], path: string): RecentEntry[] {
+  return [{ path, t: now }, ...withoutPath(items, path)].map(toEntry);
+}
+
+/** Same rule for folders: newest first, one entry per path, capped. */
+export function openRecentFolders(now: number, items: readonly RecentItem[], path: string): RecentEntry[] {
+  return openRecentFiles(now, items, path);
+}
+
+function withoutPath(items: readonly RecentItem[], path: string): RecentItem[] {
+  return items.filter((it) => pathOf(it) !== path);
+}
+
+function toEntry(item: RecentItem): RecentEntry {
+  return typeof item === "string" ? { path: item } : item;
+}
+
+function pathOf(item: RecentItem): string {
+  return typeof item === "string" ? item : item.path;
+}
+
+/**
+ * `src/app/recents.ts` installs itself at import time so the persisted list and the
+ * store every panel subscribes to cannot drift; an optional seam keeps `docs.ts` free of
+ * a React/zustand import (this module is the framework-free integration layer).
+ */
+let recentSink: ((files: readonly RecentItem[], folders: readonly RecentItem[]) => void) | null = null;
+
+export function setRecentSink(fn: typeof recentSink): void {
+  recentSink = fn;
+}
+
+function publishRecent(r: RecentStore): void {
+  recentSink?.(r.recentFiles, r.recentFolders);
+}
+
+let recentCache: RecentStore | null = null;
+
+export async function loadRecent(): Promise<RecentStore> {
+  if (recentCache) return recentCache;
+  try {
+    const raw = await bridge().readAppData("recent.json");
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<RecentStore>;
+      recentCache = {
+        recentFiles: Array.isArray(parsed.recentFiles) ? parsed.recentFiles.slice(0, RECENT_FILES_MAX) : [],
+        recentFolders: Array.isArray(parsed.recentFolders) ? parsed.recentFolders.slice(0, RECENT_FOLDERS_MAX) : [],
+      };
+      return recentCache;
+    }
+  } catch {
+    /* fall through */
+  }
+  recentCache = { recentFiles: [], recentFolders: [] };
+  return recentCache;
+}
+
+async function saveRecent(): Promise<void> {
+  const r = await loadRecent();
+  publishRecent(r);
+  await bridge().writeAppData("recent.json", JSON.stringify(r, null, 2)).catch(() => undefined);
+}
+
+export async function pushRecentFile(path: string): Promise<void> {
+  const r = await loadRecent();
+  r.recentFiles = openRecentFiles(Date.now(), r.recentFiles, path).slice(0, RECENT_FILES_MAX);
+  await saveRecent();
+}
+
+export async function pushRecentFolder(path: string): Promise<void> {
+  const r = await loadRecent();
+  r.recentFolders = openRecentFolders(Date.now(), r.recentFolders, path).slice(0, RECENT_FOLDERS_MAX);
+  await saveRecent();
+}
+
+/**
+ * First run after F-09: `recent.json` does not exist yet, but `session.json` already
+ * knows which files the user works on. Importing them (newest tab first, one minute
+ * apart) gives the empty welcome page something honest to show instead of the empty
+ * state, and the stagger keeps `relativeTime` monotonic until a real open rewrites it.
+ *
+ * Only a genuinely absent file is seeded: a corrupt `recent.json` makes `loadRecent`
+ * hand back an empty store, and overwriting the user's list with a session guess is
+ * worse than an empty 最近 column.
+ */
+export async function seedRecentFromSession(files: readonly string[]): Promise<void> {
+  if (!files.length) return;
+  if (await recentFileExists()) return;
+  const store = await loadRecent();
+  if (store.recentFiles.length) return;
+  const now = Date.now();
+  store.recentFiles = files
+    .slice(0, RECENT_FILES_MAX)
+    .map((path, i) => ({ path, t: now - i * MINUTE }));
+  await saveRecent();
+}
+
+async function recentFileExists(): Promise<boolean> {
+  try {
+    return (await bridge().readAppData("recent.json")) != null;
+  } catch {
+    return false;
+  }
+}
+
+const MINUTE = 60_000;
+
+/** doc contents the editor layer will consume; decoupled from CodeMirror. */
+export interface LoadedDoc {
+  tabId: string;
+  path: string | null;
+  text: string;
+  eol: "lf" | "crlf";
+  bom: boolean;
+  mtimeMs: number;
+  encodingWarning?: string;
+}
+
+export type OpenResult = { ok: true; doc: LoadedDoc; alreadyActive: boolean } | { ok: false; error: string };
+
+/**
+ * FR-file-03: open path into a tab. If already open, activate it (and optionally reload from disk).
+ * FR-file-15: utf8 with lossy warning; eol detection.
+ *
+ * `touchRecent: false` keeps the entry where it is: session restore opens a whole window
+ * of files at once and must not stamp them all as freshly opened (F-09's 时间 column).
+ */
+export async function openFile(
+  path: string,
+  opts: { forceReloadIfClean?: boolean; forceReload?: boolean; touchRecent?: boolean } = {},
+): Promise<OpenResult> {
+  const touch = (p: string) => (opts.touchRecent === false ? Promise.resolve() : pushRecentFile(p));
+  const tabs = useTabs.getState();
+  const existing = tabs.findByPath(path);
+  if (existing && !opts.forceReloadIfClean && !opts.forceReload) {
+    tabs.setActive(existing.id);
+    await touch(path);
+    return {
+      ok: true,
+      doc: { tabId: existing.id, path, text: "", eol: existing.eol, bom: existing.bom, mtimeMs: 0 },
+      alreadyActive: true,
+    };
+  }
+  try {
+    const r = await bridge().readFile(path);
+    let tabId: string;
+    if (existing && (opts.forceReloadIfClean || opts.forceReload)) {
+      tabId = existing.id;
+    } else {
+      // FR-file-03: never exceed the tab cap silently (see makeRoomForTab)
+      if (!makeRoomForTab()) return { ok: false, error: TAB_CAP_ERROR };
+      tabId = nextTabId();
+      tabs.open({ id: tabId, path, name: basename(path), eol: r.eol, bom: r.hadBom });
+    }
+    await touch(path);
+    const doc: LoadedDoc = {
+      tabId,
+      path,
+      text: r.text,
+      eol: r.eol,
+      bom: r.hadBom,
+      mtimeMs: r.mtimeMs,
+    };
+    if (r.encodingWarning) doc.encodingWarning = r.encodingWarning;
+    // seed the CM state right away so the editor mounts with content and the
+    // dirty flag is derived from savedDoc — no second disk read
+    const s = useSettings.getState().settings;
+    editorSessions.ensure(tabId, r.text, {
+      mode: useMode.getState().modeFor(path),
+      live: liveOptionsFor(path),
+      wordWrap: s.wordWrap,
+      fontSize: s.fontSize,
+      lineHeight: s.lineHeight,
+      fontFamily: s.fontFamily,
+      lineNumbers: s.showLineNumbers,
+    });
+    // FR-file-09: a re-open of a clean tab re-reads the disk version; a dirty
+    // tab keeps the user's buffer unless the user explicitly chose to reload
+    // (conflict banner -> "reload").
+    if (existing && (opts.forceReload || (opts.forceReloadIfClean && !existing.dirty && !editorSessions.isDirty(tabId)))) {
+      // B37: re-reading the disk is a document swap — drop the undo history of
+      // the discarded buffer instead of letting undo resurrect it.
+      editorSessions.replaceDoc(tabId, r.text, { clearHistory: true });
+    }
+    tabs.setSavedMtime(tabId, r.mtimeMs);
+    return { ok: true, doc, alreadyActive: false };
+  } catch (e) {
+    const msg = isBridgeError(e) ? translateBridgeError(e.code) : String((e as Error).message);
+    return { ok: false, error: msg };
+  }
+}
+
+function translateBridgeError(code: string): string {
+  switch (code) {
+    case "TooLarge":
+      return t("error.tooLarge");
+    case "NotFound":
+      return t("error.notFound");
+    case "Permission":
+      return t("error.permission");
+    default:
+      return code;
+  }
+}
+
+export async function openFileDialog(): Promise<OpenResult | null> {
+  const path = await bridge().openMarkdownFile();
+  if (!path) return null;
+  return openFile(path, { forceReloadIfClean: true });
+}
+
+/** FR-file-01 open folder; returns path or null. Emits via workspace store (M3); for M1 we record recent + ui toast. */
+export async function openFolderDialog(): Promise<string | null> {
+  const path = await bridge().openFolder();
+  if (!path) return null;
+  await pushRecentFolder(path);
+  useWorkspace.getState().setRoot(path);
+  return path;
+}
+
+/** save the given tab; if untitled, go through save-as. */
+export async function saveTab(tabId: string, opts: { forceAs?: boolean } = {}): Promise<{ ok: boolean; error?: string }> {
+  const tab = useTabs.getState().byId(tabId);
+  if (!tab) return { ok: false, error: "tab gone" };
+  let path = tab.path;
+  if (!path || opts.forceAs) {
+    const p = await bridge().saveAs();
+    if (!p) return { ok: false, error: "cancelled" };
+    path = p;
+  }
+  const hasSession = editorSessions.has(tabId);
+  let text: string;
+  if (hasSession) {
+    text = editorSessions.getText(tabId);
+  } else if (tab.path && !tab.dirty) {
+    // file tab whose editor state was never created (e.g. restored but closed editor)
+    text = (await bridge().readFile(tab.path)).text;
+  } else {
+    return { ok: false, error: "no editor content" };
+  }
+  try {
+    const wr = await bridge().writeFile(path, text, tab.eol, tab.bom);
+    useTabs.getState().setPath(tabId, path, { eol: tab.eol, bom: tab.bom });
+    useTabs.getState().setSavedMtime(tabId, wr.mtimeMs);
+    editorSessions.markSaved(tabId);
+    useConflict.getState().clear(tabId); // FR-file-09: keeping mine = banner done
+    await pushRecentFile(path);
+    return { ok: true };
+  } catch (e) {
+    const msg = isBridgeError(e) ? translateBridgeError(e.code) : String((e as Error).message);
+    return { ok: false, error: msg };
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+/**
+ * Drop a buffer without writing (FR-file-08 「不保存」). The editor session goes
+ * with it — leaving it behind would resurrect a stale view if the same id were
+ * ever reused, and the map is keyed by tab id.
+ */
+export function discardTab(tabId: string): void {
+  useTabs.getState().close(tabId);
+  editorSessions.dispose(tabId);
+}
+
+/** close tab with the FR-file-08 three-state prompt (保存 / 不保存 / 取消). */
+export async function closeTab(tabId: string): Promise<boolean> {
+  const tab = useTabs.getState().byId(tabId);
+  if (!tab) return true;
+  if (tab.dirty) {
+    const a = await askDirty(tab.name);
+    if (a === "cancel") return false;
+    if (a === "save") {
+      const r = await saveTab(tabId);
+      // a failed write must not lose the buffer, so it is treated as a cancel
+      if (!r.ok) return false;
+    }
+  }
+  discardTab(tabId);
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// FR-file-03 tab cap (default 25) + FR-tab-02 close-others/right/all
+//
+// The cap must never cost the user work: FR-file-08 forbids silently discarding
+// a dirty buffer, so overflow drops the leftmost *clean* tab (the same shape as
+// VS Code's LRU editor limit), and when every open tab is dirty the open is
+// refused with a toast instead. Refusals travel back as a sentinel error so the
+// call sites do not report the same failure a second time.
+// ---------------------------------------------------------------------------
+
+export const TAB_CAP_ERROR = "tab-cap";
+
+/** an open failure the user was already told about ⇒ call sites stay quiet */
+export function openFailureIsReported(error?: string): boolean {
+  return error === "cancelled" || error === TAB_CAP_ERROR;
+}
+
+/**
+ * Make room for one more tab. Returns false when no room could be made
+ * (cap reached and every tab dirty), after raising the toast itself.
+ */
+export function makeRoomForTab(): boolean {
+  const st = useTabs.getState();
+  const cap = useSettings.getState().settings.maxTabs;
+  if (st.tabs.length < cap) return true;
+  const victim = st.tabs.find((x: TabMeta) => !x.dirty);
+  if (!victim) {
+    useUi.getState().toast({ kind: "warn", msg: t("toast.tabsFull", { max: String(cap) }) });
+    return false;
+  }
+  discardTab(victim.id); // clean ⇒ nothing to lose, session write follows
+  return true;
+}
+
+/** FR-tab-02 关闭其他标签 — every other tab goes through the FR-file-08 prompt. */
+export async function closeOtherTabs(keepId: string): Promise<void> {
+  const ids = useTabs.getState()
+    .tabs.filter((x: TabMeta) => x.id !== keepId)
+    .map((x: TabMeta) => x.id);
+  for (const id of ids) {
+    // a cancel (or a failed save) stops the batch: the user said "not this one",
+    // so continuing would be ignoring an explicit no
+    if (!(await closeTab(id))) return;
+  }
+}
+
+/** FR-tab-02 关闭右侧标签. */
+export async function closeTabsToRight(fromId: string): Promise<void> {
+  const tabs = useTabs.getState().tabs;
+  const at = tabs.findIndex((x: TabMeta) => x.id === fromId);
+  if (at < 0) return;
+  for (const tab of tabs.slice(at + 1)) {
+    if (!(await closeTab(tab.id))) return;
+  }
+}
+
+/** FR-tab-02 关闭所有标签 (guarded tab by tab, never a silent bulk wipe). */
+export async function closeAllTabs(): Promise<void> {
+  const ids = useTabs.getState().tabs.map((x: TabMeta) => x.id);
+  for (const id of ids) {
+    if (!(await closeTab(id))) return;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// window close (appendix A `Ctrl+Shift+W`, and the native (✕) which the Rust
+// shell vetoes — see src/lib.rs on_window_event). FR-file-08 applies to the
+// window as well as to a tab: dirty buffers must never be discarded silently,
+// so the flow walks every dirty tab through the 保存/不保存/取消 prompt first.
+// ---------------------------------------------------------------------------
+
+/**
+ * Ask about every dirty tab in order; `ok:false` = the user cancelled (or a save
+ * failed), so the window must stay open.
+ */
+export async function confirmDiscardDirtyTabs(): Promise<{ ok: boolean }> {
+  for (;;) {
+    const dirty = useTabs.getState().tabs.filter((x: TabMeta) => x.dirty);
+    const tab = dirty[0];
+    if (!tab) return { ok: true };
+    const a = await askDirty(tab.name);
+    if (a === "cancel") return { ok: false };
+    if (a === "save") {
+      const r = await saveTab(tab.id);
+      if (!r.ok) return { ok: false }; // a failed save must not risk the buffer
+      continue; // saving cleared the flag; the loop re-scans
+    }
+    discardTab(tab.id); // 不保存: the buffer (and the reason to ask) is gone
+  }
+}
+
+/** FR-file-10 immediate write (the debounced effect may still be pending). */
+export async function persistSessionNow(): Promise<void> {
+  const { tabs, activeId: aid } = useTabs.getState();
+  await writeSession(sessionSnapshot(tabs, aid, useWorkspace.getState().rootPath));
+}
+
+/**
+ * Run the FR-file-08 guard, then close for real.
+ *
+ * Deliberately *not* split per caller: the request can arrive either from
+ * `Ctrl+Shift+W` (appendix A) or from the shell's vetoed `CloseRequested` (native
+ * (✕) / Alt+F4 forwarded as `app:close-request`), and both must end in the same
+ * answer — close, or release whatever claim the shell holds. `touch_window_close`
+ * / `cancel_window_close` are no-ops when nothing is pending, so always calling
+ * them is both safe and the only way to avoid a stale claim from a *second*
+ * (✕) click that arrived while this flow was already running.
+ */
+export async function closeWindowFlow(): Promise<void> {
+  // Re-entrancy guard: the shell vetoes duplicate (✕) clicks itself, but Alt+F4
+  // plus a (✕) click could still land as two events; two concurrent guards would
+  // prompt twice for the same buffer.
+  if (closeFlowRunning) return;
+  closeFlowRunning = true;
+  // Keep the shell's pending claim fresh while the prompt is up. The shell has a
+  // stall hatch for a renderer that never answers (otherwise a wedged page would
+  // trap the user in an uncloseable window); without this heartbeat that hatch
+  // would also fire against a perfectly live page whose user is still thinking —
+  // i.e. it would silently discard a dirty buffer, exactly what FR-file-08 forbids.
+  const hb = setInterval(() => void bridge().touchWindowClose().catch(() => undefined), 2_000);
+  try {
+    const r = await confirmDiscardDirtyTabs();
+    if (!r.ok) {
+      // Always release a pending claim, whichever path got us here: a
+      // Ctrl+Shift+W cancel must also drop the claim a (✕) click may have raised
+      // while this flow was running, or the hatch would close the window 5 s
+      // later without ever asking.
+      await bridge().cancelWindowClose().catch(() => undefined);
+      return;
+    }
+    // The session is written on every change (debounced), but a change made less
+    // than the debounce interval before closing would never be flushed — and this
+    // is the one path where no later write can be relied on to restore the tabs.
+    await persistSessionNow();
+    await bridge().closeWindow();
+  } finally {
+    clearInterval(hb);
+    closeFlowRunning = false;
+  }
+}
+
+let closeFlowRunning = false;
+
+// ---------------------------------------------------------------------------
+// workspace slice (root folder) — used by sidebar; full tree model arrives M3
+// ---------------------------------------------------------------------------
+import { create } from "zustand";
+
+interface WorkspaceStore {
+  rootPath: string | null;
+  setRoot(p: string | null): void;
+}
+
+export const useWorkspace = create<WorkspaceStore>()((set) => ({
+  rootPath: null,
+  setRoot(p) {
+    set({ rootPath: p });
+  },
+}));
+
+/** Register core file commands once (called from App bootstrap). */
+export function registerFileCommands(): void {
+  commands.register({ id: "file.new", titleKey: "cmd.newFile", run: () => void openUntitledFlow() });
+  commands.register({
+    id: "file.open",
+    titleKey: "cmd.openFile",
+    // B61: the palette / menus / keymap pass no ctx, so the default must stay
+    // 「ask the user for a file」; a shell-delivered open hands the path in ctx.
+    run: (ctx) => void openFileCommandFlow(typeof ctx?.path === "string" ? ctx.path : undefined),
+  });
+  commands.register({ id: "file.openFolder", titleKey: "cmd.openFolder", run: () => void openFolderDialog() });
+  commands.register({ id: "file.save", titleKey: "cmd.save", run: () => void saveActive() });
+  commands.register({ id: "file.saveAs", titleKey: "cmd.saveAs", run: () => void saveActive(true) });
+  commands.register({ id: "file.saveAll", titleKey: "cmd.saveAll", run: () => void saveAll() });
+  commands.register({ id: "tab.close", titleKey: "cmd.closeTab", run: () => void closeActive(), enabled: () => useTabs.getState().activeId !== null });
+  // FR-tab-02 right-click menu items. Registered as commands (not inline
+  // handlers) so the palette, the menu and the context menu are the same code
+  // path, and so the `enabled` gate can hide them when they would be no-ops —
+  // a dead affordance is a contract violation (FR-nav-06).
+  commands.register({
+    id: "tab.closeOthers",
+    titleKey: "cmd.closeOtherTabs",
+    run: () => {
+      const id = useTabs.getState().activeId;
+      if (id) void closeOtherTabs(id);
+    },
+    enabled: () => useTabs.getState().tabs.length > 1,
+  });
+  commands.register({
+    id: "tab.closeToRight",
+    titleKey: "cmd.closeTabsRight",
+    run: () => {
+      const id = useTabs.getState().activeId;
+      if (id) void closeTabsToRight(id);
+    },
+    enabled: () => {
+      const st = useTabs.getState();
+      const at = st.tabs.findIndex((x: TabMeta) => x.id === st.activeId);
+      return at >= 0 && at < st.tabs.length - 1;
+    },
+  });
+  commands.register({
+    id: "tab.closeAll",
+    titleKey: "cmd.closeAllTabs",
+    run: () => void closeAllTabs(),
+    enabled: () => useTabs.getState().tabs.length > 0,
+  });
+  // appendix A Ctrl+Shift+W 关闭窗口 (dirty-guarded above)
+  commands.register({ id: "window.close", titleKey: "cmd.closeWindow", run: () => void closeWindowFlow() });
+}
+
+function openUntitledFlow(): void {
+  const tabs = useTabs.getState();
+  // reuse an existing pristine untitled tab instead of stacking empties
+  const pristine = tabs.tabs.find((t) => t.path === null && !t.dirty);
+  if (pristine) {
+    tabs.setActive(pristine.id);
+    return;
+  }
+  // FR-file-03: Ctrl+N obeys the same cap as opening a file
+  if (!makeRoomForTab()) return;
+  tabs.openUntitled();
+}
+
+/**
+ * FR-tab-04 / open-with: the command takes an optional path. Before B61 the
+ * registration ignored its `ctx` entirely, so `App`'s `runCommand("file.open", { path })`
+ * for an externally delivered file silently turned into a *file dialog* — in a desktop
+ * build the user saw a picker they never asked for, and in a host with no dialog the
+ * request vanished. That asymmetry (dialog vs. direct open) is the whole contract of
+ * this function, so it lives here rather than at the call site.
+ */
+async function openFileCommandFlow(path?: string): Promise<void> {
+  const r = path ? await openFile(path, { forceReloadIfClean: true }) : await openFileDialog();
+  // "cancelled" is a native dialog dismissal and a cap refusal already toasted
+  // its own reason; neither may surface the raw sentinel string.
+  if (r && !r.ok && !openFailureIsReported(r.error)) reportOpenError(r.error);
+}
+
+function reportOpenError(msg: string, path?: string): void {
+  // A *delivered* path (FR-tab-04) is one the user typed or double-clicked, so a
+  // failure has to name it — 「文件不存在」 alone cannot be acted on.
+  useUi.getState().toast({ kind: "error", msg: path ? `${msg} — ${path}` : msg });
+}
+
+/**
+ * FR-tab-04: open everything the shell queued from a *second* launch.
+ *
+ * Draining (not reading an event payload) is what makes the protocol correct:
+ * `takePendingOpens` empties the queue, so the same path can never be opened twice
+ * no matter whether the queue was filled before or after the page installed its
+ * listener. The re-drain loop covers a *third* launch arriving while the first
+ * batch is still opening; the single-flight promise covers the entry points
+ * (startup probe + event wake-up + session restore) asking at the same time.
+ */
+export function drainFileOpenQueue(): Promise<number> {
+  // single-flight, and callers get *the same promise*: awaiting the drain means
+  // awaiting the work, not a flag. Session restore relies on that (B61) — a
+  // boolean guard would let restore continue while an open was still in flight,
+  // putting the ordering back to a race.
+  if (drainInFlight) return drainInFlight;
+  const p = (async (): Promise<number> => {
+    let opened = 0;
+    try {
+      // FR-tab-04 (B61-2): taking a path out of the host queue is only safe if this
+      // document will still be here afterwards. The Tauri bridge reloads the page
+      // once (the WebView2 accelerator fix needs a navigation to take effect), and a
+      // drain that raced it emptied the queue into tabs the reload threw away — a
+      // cold start opened nothing while a second launch opened the same file. So the
+      // drain waits for the adapter's document decision, and a document that is about
+      // to navigate leaves the queue untouched for the reloaded one.
+      await getNavGate().settled();
+      if (!mayDrainOpens()) return 0;
+      for (;;) {
+        const paths = await bridge().takePendingOpens();
+        if (!paths.length) return opened;
+        for (const p of paths) {
+          const r = await openFile(p, { forceReloadIfClean: true });
+          if (r.ok) {
+            opened++;
+            lastExternalOpen = p;
+            // FR-tab-04: 「打开该文件」 means *show* it. A fresh open activates its
+            // tab through the tab store, but a path that was already open in a
+            // background tab takes the reload branch (FR-file-09), which deliberately
+            // leaves the focus alone — right for an on-disk change, wrong for a launch
+            // the user asked about. Activating here (delivery, not `openFile`) keeps
+            // that distinction, and it is what makes the outcome order-independent: a
+            // wake-up that arrives after session restore used to leave the remembered
+            // tab on screen while the delivered tab sat un-focused.
+            useTabs.getState().setActive(r.doc.tabId);
+          } else if (!openFailureIsReported(r.error)) {
+            reportOpenError(r.error, p);
+          }
+        }
+      }
+    } catch (e) {
+      // a bridge failure is a lost file from the user's point of view, so it is
+      // reported rather than swallowed; the promise stays total so a caller that
+      // awaits it is never left hanging
+      reportOpenError(String(e));
+      return opened;
+    }
+  })();
+  drainInFlight = p;
+  const clear = (): void => {
+    if (drainInFlight === p) drainInFlight = null;
+  };
+  void p.then(clear, clear);
+  return p;
+}
+
+let drainInFlight: Promise<number> | null = null;
+let lastExternalOpen: string | null = null;
+
+/**
+ * FR-tab-04: the path a *second* launch asked us to open, if any. Session restore
+ * consults this so a deliberate external open is not overridden by the remembered
+ * active tab (settings load is async, the shell queue is not, so restore usually
+ * lands *after* the delivered file has been opened).
+ */
+export function lastExternallyOpenedPath(): string | null {
+  return lastExternalOpen;
+}
+
+/**
+ * Test seam (same role as `__resetSessionGate` in App.tsx): the delivered-path
+ * memory and the single-flight drain are module singletons, and a suite that
+ * asserts 「nothing was delivered」 has to be able to say so about its own case.
+ */
+export function __resetFileOpenDelivery(): void {
+  lastExternalOpen = null;
+  drainInFlight = null;
+}
+
+/**
+ * Test seam for the other singleton on this path: `recentCache` is filled on first read,
+ * so a suite that seeds `recent.json` (or wants the genuinely-empty 「最近」 state) after
+ * another case already read it would otherwise see the previous case's list.
+ */
+export function __resetRecentCache(): void {
+  recentCache = null;
+}
+
+async function saveActive(forceAs = false): Promise<void> {
+  const tab = useTabs.getState().active();
+  if (!tab) return;
+  const r = await saveTab(tab.id, { forceAs });
+  if (r.ok) useUi.getState().toast({ kind: "success", msg: t("toast.saved", { name: basename(tab.path ?? "") }) });
+  else if (r.error && r.error !== "cancelled") useUi.getState().toast({ kind: "error", msg: t("toast.saveFailed", { msg: r.error }) });
+}
+
+async function saveAll(): Promise<void> {
+  const tabs = useTabs.getState().tabs.filter((x: TabMeta) => x.dirty);
+  for (const t of tabs) await saveTab(t.id);
+}
+
+async function closeActive(): Promise<void> {
+  const tab = useTabs.getState().active();
+  if (tab) await closeTab(tab.id);
+}

@@ -1,0 +1,114 @@
+/* Design tokens (优化设计文档 §5.3). Three layers:
+   primitives (font/space/radius) → semantic (bg/fg/border/accent/syntax/editor)
+   → components. Component CSS and CodeMirror themes may only reference semantic
+   tokens; a theme switch replaces this file and light.css and nothing else.
+
+   `:root` carries the dark palette because dark is the default and the app must
+   render correctly before any `data-theme` attribute is applied. */
+:root {
+  color-scheme: dark;
+
+  --bg-window: #1b1e23;
+  --bg-editor: #1b1e23;
+  --bg-side: #22262c;
+  --bg-tabs: #16181c;
+  --bg-activity: #2a2f36;
+  --bg-hover: #2c323a;
+  --bg-active: #353c45;
+  --bg-dialog: #22262c;
+
+  --fg: #d9dee5;
+  --fg-dim: #9aa5b1;
+  --fg-faint: #808c99;
+  --fg-on-accent: #10141a;
+
+  --border: #3b424b;
+  --border-strong: #626d7a;
+
+  --accent: #61afef;
+  --success: #98c379;
+  --warn: #e5c07b;
+  --error: #e06c75;
+
+  /* F-16 品牌层: the two stops of the wordmark tile. Deliberately its own pair rather
+     than a `color-mix()` of --accent — the mark is the one thing on screen allowed a
+     gradient, and both themes must state it out loud (《02》 「Logo 使用蓝色渐变方块」). */
+  --brand-mark-a: #8ec7f7;
+  --brand-mark-b: #4a90d9;
+
+  --scrollbar: #3b424b;
+  --shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+
+  /* Editor state (§5.2.1). Every CodeMirror colour resolves through these, so a
+     missing token can no longer silently fall back to the browser default. */
+  --editor-selection: #2c4a6b;
+  --editor-selection-blur: #2b3947;
+  --editor-active-line: rgba(255, 255, 255, 0.045);
+  --editor-caret: #61afef;
+  --editor-gutter-fg: #808c99;
+  --editor-search-match: rgba(97, 175, 239, 0.28);
+  --editor-search-current: #2b6cb0;
+  --editor-search-current-fg: #ffffff;
+
+  /* Syntax layer, shared by the CodeMirror highlight style, the live decorations
+     and the hljs mapping, so one file cannot look different in two modes (§5.3.3). */
+  --syn-comment: #8793a1;
+  --syn-keyword: #c678dd;
+  --syn-string: #98c379;
+  --syn-number: #d19a66;
+  --syn-function: #61afef;
+  --syn-variable: #e06c75;
+  --syn-operator: #56b6c2;
+  --syn-code-span: #e06c75;
+  --syn-marker: #8a96a5;
+
+  /* Markdown-specific roles. These are the colours source mode and live mode paint
+     with; the preview re-derives its own roles from them (§5.3.5). */
+  --syn-heading: #61afef;
+  --syn-strong: #d19a66;
+  --syn-em: #c678dd;
+  --syn-code: #e06c75;
+  --syn-link: #56b6c2;
+  --syn-quote: #9aa5b1;
+  --syn-list: #c678dd;
+  --syn-hr: #8a96a5;
+
+  --font-ui: -apple-system, "Segoe UI", "Microsoft YaHei", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: Consolas, "JetBrains Mono", "Cascadia Mono", Menlo, "DejaVu Sans Mono", monospace;
+  /* §5.3.2 「预览正文 | … | 阅读态」. The reading stack is its own token because the
+     chrome stack is tuned for 13px labels, not for 16px prose (F-07). Primitive like
+     the two above: a palette switch changes ink, never typeface. */
+  --font-read: "Source Han Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+
+  --ed-font-size: 14px;
+  --ed-line-height: 1.5;
+  --ui-font-size: 13px;
+
+  --radius: 6px;
+  --radius-control: 4px;
+  --radius-dialog: 8px;
+  --tab-h: 35px;
+  --menu-h: 28px;
+  --status-h: 24px;
+  --side-w: 240px;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body {
+  font-family: var(--font-ui);
+  font-size: var(--ui-font-size);
+  color: var(--fg);
+  background: var(--bg-window);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+input, textarea { font: inherit; color: inherit; }
+
+/* §5.7 SC 2.4.7: one focus ring everywhere, 2px accent offset by 2px. */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

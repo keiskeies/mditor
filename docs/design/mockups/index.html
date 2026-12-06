@@ -1,0 +1,868 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MDitor · 目标态页面设计稿</title>
+  <link rel="stylesheet" href="mockups.css" />
+</head>
+<body>
+
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3.5h7l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 20V5A1.5 1.5 0 0 1 7.5 3.5Z"/><path d="M13 3.5V9h5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 6.5A1.5 1.5 0 0 1 5 5h5l2 2.5h7A1.5 1.5 0 0 1 20.5 9v9A1.5 1.5 0 0 1 19 19.5H5A1.5 1.5 0 0 1 3.5 18Z"/></symbol>
+  <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="M3.5 8V6.5A1.5 1.5 0 0 1 5 5h5l2 2.5h7A1.5 1.5 0 0 1 20.5 9v1.5"/><path d="M4 10.5h17l-2.2 8.1a1.5 1.5 0 0 1-1.45 1.1H5.4a1.5 1.5 0 0 1-1.45-1.1Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4.5 4.5"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></symbol>
+  <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="1.6"/><path d="M12 4.5v15"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.8 12s3.4-6 9.2-6 9.2 6 9.2 6-3.4 6-9.2 6-9.2-6-9.2-6Z"/><circle cx="12" cy="12" r="2.7"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8.5 7.5-5 4.5 5 4.5M15.5 7.5l5 4.5-5 4.5M13.8 4.5l-3.6 15"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h10L20 8.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19Z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r=".9" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r=".9" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="1.5"/><path d="M15.5 8.5v-3A1.5 1.5 0 0 0 14 4H5.5A1.5 1.5 0 0 0 4 5.5v8.5A1.5 1.5 0 0 0 5.5 15.5h3"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21h-4v-.09A1.7 1.7 0 0 0 8.6 19.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3v-4h.09A1.7 1.7 0 0 0 4.6 8.6a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3h4v.09A1.7 1.7 0 0 0 15.4 4.6a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.1.4.3.7.6 1 .3.25.7.4 1.1.4h.09v4h-.09a1.7 1.7 0 0 0-1.7.6Z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.4A8.4 8.4 0 0 1 9.6 4 8.5 8.5 0 1 0 20 14.4Z"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="12" rx="1.5"/><path d="M9 20h6M12 16.5V20"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 9A8 8 0 1 0 20 14"/><path d="M19.5 4.5V9H15"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="1.6"/><path d="M9 4.5v15"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="1.6"/><path d="M5.5 9.5h.01M9 9.5h.01M12.5 9.5h.01M16 9.5h.01M19 9.5h.01M5.5 14.5h.01M9 14.5h6M18 14.5h.01"/></symbol>
+  <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 3.5v11M8 7l4-3.5L16 7"/><path d="M4 14v5.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V14"/></symbol>
+  <symbol id="i-printer" viewBox="0 0 24 24"><path d="M7 8V3.5h10V8"/><rect x="4" y="8" width="16" height="8" rx="1.5"/><path d="M7 16h10v4.5H7z"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 4.5v15"/></symbol>
+  <symbol id="i-bold" viewBox="0 0 24 24"><path d="M7 4.5h6.2a4 4 0 0 1 0 8H7zM7 12.5h7a4.5 4.5 0 0 1 0 9H7z"/></symbol>
+  <symbol id="i-italic" viewBox="0 0 24 24"><path d="M10 4.5h8M6 19.5h8M14.5 4.5 9.5 19.5"/></symbol>
+  <symbol id="i-heading" viewBox="0 0 24 24"><path d="M5 4.5v15M14.5 4.5v15M5 12h9.5M18.5 7.5H21L19 19.5"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M9.5 14.5 14.5 9.5M8 17l-1 1a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0M16 7l1-1a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3.5 6h17M3.5 12h17M3.5 18h17"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.7h.01"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4.5 7 5 5-5 5M12.5 17H20"/></symbol>
+</svg>
+
+<header class="canvas-head">
+  <div>
+    <h1>MDitor <em>目标态</em>页面设计</h1>
+    <p>配套《01-体验优化设计文档》的高保真视觉稿。以“纯 Markdown 文件工具”为定位，保留 Sublime 式信息密度，修复源码高亮、窗口断点、对比度与空状态。所有色值、尺寸与文档 §5 一致。</p>
+  </div>
+  <div class="canvas-meta">
+    <span>2026-12-06 · v1.0</span>
+    <div class="legend">
+      <span class="pill">Dark #1b1e23</span>
+      <span class="pill">Light #ffffff</span>
+      <span class="pill">Accent #61afef / #0969da</span>
+      <span class="pill">AA 对比度</span>
+    </div>
+  </div>
+</header>
+
+<main>
+
+  <!-- 1. WELCOME -->
+  <section class="artboard" data-artboard="welcome">
+    <div class="artboard-label"><b>01 · 欢迎页 / 首次启动</b><span>1240 × 780</span><span class="tag">无工作区</span></div>
+    <div class="frame dark">
+      <div class="app">
+        <div class="menubar">
+          <div class="brand"><div class="mark">M</div><div class="name">MDitor</div></div>
+          <div class="menu-item">文件</div>
+          <div class="menu-item">编辑</div>
+          <div class="menu-item">查找</div>
+          <div class="menu-item">视图</div>
+          <div class="menu-item">转到</div>
+          <div class="menu-item">帮助</div>
+          <div class="spacer"></div>
+          <div class="cmd-hint"><span class="kbd">⌘⇧P</span><span>命令</span></div>
+        </div>
+        <div class="welcome">
+          <div class="welcome-inner">
+            <div>
+              <div class="w-brand">
+                <div class="w-mark">M</div>
+                <div class="name">MDitor</div>
+                <div class="ver">v0.1</div>
+              </div>
+              <h1 class="w-title">把 Markdown<br /><em>写好</em>，也读好。</h1>
+              <p class="w-sub">一份源码，三种形态：源码、双栏、直出。打开文件夹即可开始，所有内容只存在你的磁盘上。</p>
+              <div class="w-actions">
+                <div class="btn primary"><svg class="i"><use href="#i-folder-open"/></svg>打开文件夹<span class="kbd">⌘⇧O</span></div>
+                <div class="btn secondary"><svg class="i"><use href="#i-file"/></svg>打开文件<span class="kbd">⌘O</span></div>
+                <div class="btn secondary"><svg class="i"><use href="#i-plus"/></svg>新建<span class="kbd">⌘N</span></div>
+              </div>
+              <div class="w-drop">
+                <svg class="i"><use href="#i-folder"/></svg>
+                <span>把 <b>.md 文件或文件夹</b> 拖进窗口，即可直接打开</span>
+              </div>
+              <div class="w-recent">
+                <h4>最近文件</h4>
+                <div class="w-file on">
+                  <svg class="i"><use href="#i-file"/></svg>
+                  <b>README.md</b><span class="path">docs</span><span class="time">2 小时前</span>
+                </div>
+                <div class="w-file">
+                  <svg class="i"><use href="#i-file"/></svg>
+                  <b>guide.md</b><span class="path">docs</span><span class="time">昨天</span>
+                </div>
+                <div class="w-file">
+                  <svg class="i"><use href="#i-file"/></svg>
+                  <b>release-notes.md</b><span class="path">notes</span><span class="time">11 月 28 日</span>
+                </div>
+              </div>
+            </div>
+            <div class="w-right">
+              <div class="mode-card">
+                <h3>三种模式，一份源码</h3>
+                <div class="mode-row on">
+                  <div class="mode-ico"><svg class="i"><use href="#i-code"/></svg></div>
+                  <div class="txt"><b>源码</b><span>看到每一个 # 与 *，精确控制</span></div>
+                  <div class="keys"><span class="kbd">⌘</span><span class="kbd">⌥</span><span class="kbd">1</span></div>
+                </div>
+                <div class="mode-row">
+                  <div class="mode-ico"><svg class="i"><use href="#i-columns"/></svg></div>
+                  <div class="txt"><b>双栏</b><span>左边写，右边读，滚动同步</span></div>
+                  <div class="keys"><span class="kbd">⌘</span><span class="kbd">⌥</span><span class="kbd">2</span></div>
+                </div>
+                <div class="mode-row">
+                  <div class="mode-ico"><svg class="i"><use href="#i-eye"/></svg></div>
+                  <div class="txt"><b>直出</b><span>在原文上直接排版，随时展开语法</span></div>
+                  <div class="keys"><span class="kbd">⌘</span><span class="kbd">⌥</span><span class="kbd">3</span></div>
+                </div>
+              </div>
+              <div class="mini-tip">
+                <svg class="i"><use href="#i-terminal"/></svg>
+                <div>
+                  <b>找不到操作？</b>
+                  <span>按 <span class="kbd">⌘⇧P</span> 打开命令面板，输入命令名即可执行。也可以按 <span class="kbd">⌘P</span> 快速打开文件。</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. SOURCE -->
+  <section class="artboard" data-artboard="source">
+    <div class="artboard-label"><b>02 · 工作区 / 源码模式</b><span>1240 × 780</span><span class="tag">修复语法高亮</span></div>
+    <div class="frame dark">
+      <div class="app">
+        <div class="menubar">
+          <div class="brand"><div class="mark">M</div><div class="name">MDitor</div></div>
+          <div class="menu-item">文件</div>
+          <div class="menu-item">编辑</div>
+          <div class="menu-item">查找</div>
+          <div class="menu-item">视图</div>
+          <div class="menu-item">转到</div>
+          <div class="menu-item">帮助</div>
+          <div class="spacer"></div>
+          <div class="cmd-hint"><span class="kbd">⌘⇧P</span><span>命令</span></div>
+        </div>
+        <div class="tabbar">
+          <div class="icon-btn"><svg class="i"><use href="#i-menu"/></svg></div>
+          <div class="tab active"><span class="dot"></span><span class="label">guide.md</span><span class="x">×</span></div>
+          <div class="tab dirty"><span class="dot"></span><span class="label">README.md</span><span class="x">×</span></div>
+          <div class="tab"><span class="dot"></span><span class="label">notes.md</span><span class="x">×</span></div>
+          <div class="icon-btn"><svg class="i"><use href="#i-plus"/></svg></div>
+          <div class="spacer"></div>
+          <div class="tab-overflow"><svg class="i"><use href="#i-chevron-down"/></svg></div>
+        </div>
+        <div class="body">
+          <aside class="side">
+            <div class="side-head">
+              <div class="ws"><svg class="i"><use href="#i-folder-open"/></svg><span>docs</span><svg class="i" style="width:10px;height:10px"><use href="#i-chevron-down"/></svg></div>
+              <div class="icon-btn"><svg class="i"><use href="#i-refresh"/></svg></div>
+            </div>
+            <div class="side-tabs">
+              <div class="side-tab on"><svg class="i" style="width:13px;height:13px"><use href="#i-folder"/></svg>文件</div>
+              <div class="side-tab"><svg class="i" style="width:13px;height:13px"><use href="#i-list"/></svg>大纲</div>
+              <div class="side-tab"><svg class="i" style="width:13px;height:13px"><use href="#i-search"/></svg>搜索</div>
+            </div>
+            <div class="tree">
+              <div class="tree-row dir" style="padding-left:10px"><span class="tw">⌄</span><svg class="i"><use href="#i-folder-open"/></svg><span>docs</span></div>
+              <div class="tree-row" style="padding-left:34px"><span class="tw"></span><svg class="i"><use href="#i-file"/></svg><span>README.md</span><span class="dirty"></span></div>
+              <div class="tree-row active" style="padding-left:34px"><span class="tw"></span><svg class="i"><use href="#i-file"/></svg><span>guide.md</span></div>
+              <div class="tree-row" style="padding-left:34px"><span class="tw"></span><svg class="i"><use href="#i-file"/></svg><span>notes.md</span></div>
+              <div class="tree-row dir" style="padding-left:10px"><span class="tw">›</span><svg class="i"><use href="#i-folder"/></svg><span>assets</span></div>
+              <div class="tree-row" style="padding-left:10px"><span class="tw">›</span><svg class="i"><use href="#i-folder"/></svg><span>archive</span></div>
+              <div class="tree-row" style="padding-left:10px"><span class="tw"></span><svg class="i"><use href="#i-file"/></svg><span>.mditor.json</span></div>
+            </div>
+          </aside>
+          <div class="main">
+            <div class="editor-wrap">
+              <div class="editor">
+                <div class="el"><span class="ln">1</span><span class="gut">⌄</span><span class="code"><span class="tk-h">#</span> <span class="tk-h">MDitor 使用指南</span></span></div>
+                <div class="el"><span class="ln">2</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">3</span><span class="gut"></span><span class="code"><span class="tk-marker">&gt;</span> <span class="tk-quote">一个轻快、<span class="sel">可无损回到源码</span>的 Markdown 编辑器。</span></span></div>
+                <div class="el"><span class="ln">4</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">5</span><span class="gut">⌄</span><span class="code"><span class="tk-h">##</span> <span class="tk-h">安装</span></span></div>
+                <div class="el"><span class="ln">6</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el on"><span class="ln">7</span><span class="gut"></span><span class="code">从 <span class="tk-link">[发布页](https://example.com/mditor)</span> 下载安装包，或使用包管理器：<span class="caret"></span></span></div>
+                <div class="el"><span class="ln">8</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">9</span><span class="gut"></span><span class="code"><span class="tk-marker">```bash</span></span></div>
+                <div class="el"><span class="ln">10</span><span class="gut"></span><span class="code"><span class="tk-fn">brew</span> install <span class="tk-str">--cask</span> mditor</span></div>
+                <div class="el"><span class="ln">11</span><span class="gut"></span><span class="code"><span class="tk-marker">```</span></span></div>
+                <div class="el"><span class="ln">12</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">13</span><span class="gut">⌄</span><span class="code"><span class="tk-h">###</span> <span class="tk-h">系统要求</span></span></div>
+                <div class="el"><span class="ln">14</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">15</span><span class="gut"></span><span class="code"><span class="tk-pipe">|</span> 平台 <span class="tk-pipe">|</span> 版本 <span class="tk-pipe">|</span> 备注 <span class="tk-pipe">|</span></span></div>
+                <div class="el"><span class="ln">16</span><span class="gut"></span><span class="code"><span class="tk-pipe">| --- | --- | --- |</span></span></div>
+                <div class="el"><span class="ln">17</span><span class="gut"></span><span class="code"><span class="tk-pipe">|</span> Windows <span class="tk-pipe">|</span> 10 及以上 <span class="tk-pipe">|</span> WebView2 <span class="tk-pipe">|</span></span></div>
+                <div class="el"><span class="ln">18</span><span class="gut"></span><span class="code"><span class="tk-pipe">|</span> macOS <span class="tk-pipe">|</span> 12 及以上 <span class="tk-pipe">|</span> Apple Silicon <span class="tk-pipe">|</span></span></div>
+                <div class="el"><span class="ln">19</span><span class="gut"></span><span class="code"><span class="tk-pipe">|</span> Linux <span class="tk-pipe">|</span> Ubuntu 20.04+ <span class="tk-pipe">|</span> WebKitGTK <span class="tk-pipe">|</span></span></div>
+                <div class="el"><span class="ln">20</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">21</span><span class="gut"></span><span class="code"><span class="tk-list">-</span> <span class="tk-marker">[x]</span> 下载安装包</span></div>
+                <div class="el"><span class="ln">22</span><span class="gut"></span><span class="code"><span class="tk-list">-</span> <span class="tk-marker">[ ]</span> 阅读快速开始</span></div>
+                <div class="el"><span class="ln">23</span><span class="gut"></span><span class="code"><span class="tk-list">-</span> <span class="tk-marker">[ ]</span> 配置图片目录</span></div>
+                <div class="el"><span class="ln">24</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">25</span><span class="gut"></span><span class="code"><span class="tk-marker">**</span><span class="tk-strong">提示</span><span class="tk-marker">**</span>：按 <span class="tk-code">⌘⌥3</span> 进入直出模式，按 <span class="tk-code">Esc</span> 回到源码。</span></div>
+                <div class="el"><span class="ln">26</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">27</span><span class="gut"></span><span class="code">最后一段普通文字。它和前面的所有段落一起，构成缩略图里的可读纹理主体。</span></div>
+              </div>
+              <div class="minimap" data-mm><div class="slider"></div></div>
+            </div>
+            <div class="status">
+              <div class="left">
+                <span class="saved"><span class="dot"></span>已保存 14:32</span>
+                <span class="crumbs">docs <span>/</span> <b>guide.md</b> <span>/</span> 安装</span>
+              </div>
+              <div class="right">
+                <span>Ln 7, Col 36</span>
+                <span>1,204 字</span>
+                <span>Markdown</span>
+                <span class="sep"></span>
+                <div class="modeswitch"><span class="on">源码</span><span>双栏</span><span>直出</span></div>
+                <span>100%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. SPLIT -->
+  <section class="artboard" data-artboard="split">
+    <div class="artboard-label"><b>03 · 双栏模式 / 预览工具条与阅读排版</b><span>1240 × 780</span><span class="tag">修复遮挡与表格</span></div>
+    <div class="frame dark">
+      <div class="app">
+        <div class="menubar">
+          <div class="brand"><div class="mark">M</div><div class="name">MDitor</div></div>
+          <div class="menu-item">文件</div>
+          <div class="menu-item">编辑</div>
+          <div class="menu-item">查找</div>
+          <div class="menu-item">视图</div>
+          <div class="menu-item">转到</div>
+          <div class="menu-item">帮助</div>
+          <div class="spacer"></div>
+          <div class="cmd-hint"><span class="kbd">⌘⇧P</span><span>命令</span></div>
+        </div>
+        <div class="tabbar">
+          <div class="icon-btn"><svg class="i"><use href="#i-menu"/></svg></div>
+          <div class="tab active"><span class="dot"></span><span class="label">guide.md</span><span class="x">×</span></div>
+          <div class="tab dirty"><span class="dot"></span><span class="label">README.md</span><span class="x">×</span></div>
+          <div class="tab"><span class="dot"></span><span class="label">notes.md</span><span class="x">×</span></div>
+          <div class="icon-btn"><svg class="i"><use href="#i-plus"/></svg></div>
+          <div class="spacer"></div>
+          <div class="tab-overflow"><svg class="i"><use href="#i-chevron-down"/></svg></div>
+        </div>
+        <div class="body">
+          <aside class="side">
+            <div class="side-head">
+              <div class="ws"><svg class="i"><use href="#i-folder-open"/></svg><span>docs</span><svg class="i" style="width:10px;height:10px"><use href="#i-chevron-down"/></svg></div>
+              <div class="icon-btn"><svg class="i"><use href="#i-refresh"/></svg></div>
+            </div>
+            <div class="side-tabs">
+              <div class="side-tab on"><svg class="i" style="width:13px;height:13px"><use href="#i-folder"/></svg>文件</div>
+              <div class="side-tab"><svg class="i" style="width:13px;height:13px"><use href="#i-list"/></svg>大纲</div>
+              <div class="side-tab"><svg class="i" style="width:13px;height:13px"><use href="#i-search"/></svg>搜索</div>
+            </div>
+            <div class="tree">
+              <div class="tree-row dir" style="padding-left:10px"><span class="tw">⌄</span><svg class="i"><use href="#i-folder-open"/></svg><span>docs</span></div>
+              <div class="tree-row" style="padding-left:34px"><span class="tw"></span><svg class="i"><use href="#i-file"/></svg><span>README.md</span><span class="dirty"></span></div>
+              <div class="tree-row active" style="padding-left:34px"><span class="tw"></span><svg class="i"><use href="#i-file"/></svg><span>guide.md</span></div>
+              <div class="tree-row" style="padding-left:34px"><span class="tw"></span><svg class="i"><use href="#i-file"/></svg><span>notes.md</span></div>
+              <div class="tree-row dir" style="padding-left:10px"><span class="tw">›</span><svg class="i"><use href="#i-folder"/></svg><span>assets</span></div>
+              <div class="tree-row dir" style="padding-left:10px"><span class="tw">›</span><svg class="i"><use href="#i-folder"/></svg><span>archive</span></div>
+            </div>
+          </aside>
+          <div class="main">
+            <div class="split">
+              <div class="editor-pane">
+                <div class="editor" style="padding-top:8px">
+                  <div class="el"><span class="ln">1</span><span class="gut">⌄</span><span class="code"><span class="tk-h">#</span> <span class="tk-h">安装指南</span></span></div>
+                  <div class="el"><span class="ln">2</span><span class="gut"></span><span class="code"></span></div>
+                  <div class="el"><span class="ln">3</span><span class="gut"></span><span class="code">MDitor <span class="tk-strong">只做一件事</span>：把 Markdown 文件编辑好。</span></div>
+                  <div class="el on"><span class="ln">4</span><span class="gut"></span><span class="code">选择你的平台，三分钟开始写作。<span class="caret"></span></span></div>
+                  <div class="el"><span class="ln">5</span><span class="gut"></span><span class="code"></span></div>
+                  <div class="el"><span class="ln">6</span><span class="gut"></span><span class="code"><span class="tk-marker">&gt;</span> <span class="tk-quote">提示：所有快捷键都可在命令面板中查到。</span></span></div>
+                  <div class="el"><span class="ln">7</span><span class="gut"></span><span class="code"></span></div>
+                  <div class="el"><span class="ln">8</span><span class="gut">⌄</span><span class="code"><span class="tk-h">##</span> <span class="tk-h">系统要求</span></span></div>
+                  <div class="el"><span class="ln">9</span><span class="gut"></span><span class="code"></span></div>
+                  <div class="el"><span class="ln">10</span><span class="gut"></span><span class="code"><span class="tk-pipe">|</span> 平台 <span class="tk-pipe">|</span> 版本 <span class="tk-pipe">|</span> 备注 <span class="tk-pipe">|</span></span></div>
+                  <div class="el"><span class="ln">11</span><span class="gut"></span><span class="code"><span class="tk-pipe">| --- | --- | --- |</span></span></div>
+                  <div class="el"><span class="ln">12</span><span class="gut"></span><span class="code"><span class="tk-pipe">|</span> Windows <span class="tk-pipe">|</span> 10+ <span class="tk-pipe">|</span> WebView2 <span class="tk-pipe">|</span></span></div>
+                  <div class="el"><span class="ln">13</span><span class="gut"></span><span class="code"><span class="tk-pipe">|</span> macOS <span class="tk-pipe">|</span> 12+ <span class="tk-pipe">|</span> Apple Silicon <span class="tk-pipe">|</span></span></div>
+                  <div class="el"><span class="ln">14</span><span class="gut"></span><span class="code"><span class="tk-pipe">|</span> Linux <span class="tk-pipe">|</span> 20.04+ <span class="tk-pipe">|</span> WebKitGTK <span class="tk-pipe">|</span></span></div>
+                  <div class="el"><span class="ln">15</span><span class="gut"></span><span class="code"></span></div>
+                  <div class="el"><span class="ln">16</span><span class="gut">⌄</span><span class="code"><span class="tk-h">##</span> <span class="tk-h">快速安装</span></span></div>
+                  <div class="el"><span class="ln">17</span><span class="gut"></span><span class="code"></span></div>
+                  <div class="el"><span class="ln">18</span><span class="gut"></span><span class="code"><span class="tk-marker">```bash</span></span></div>
+                  <div class="el"><span class="ln">19</span><span class="gut"></span><span class="code"><span class="tk-fn">brew</span> install <span class="tk-str">--cask</span> mditor</span></div>
+                  <div class="el"><span class="ln">20</span><span class="gut"></span><span class="code"><span class="tk-marker">```</span></span></div>
+                  <div class="el"><span class="ln">21</span><span class="gut"></span><span class="code"></span></div>
+                  <div class="el"><span class="ln">22</span><span class="gut"></span><span class="code"><span class="tk-marker">-</span> <span class="tk-marker">[x]</span> 下载安装包</span></div>
+                  <div class="el"><span class="ln">23</span><span class="gut"></span><span class="code"><span class="tk-marker">-</span> <span class="tk-marker">[ ]</span> 阅读快速开始</span></div>
+                </div>
+              </div>
+              <div class="divider"></div>
+              <div class="preview">
+                <div class="preview-bar">
+                  <span class="label">预览</span>
+                  <div class="step"><span>A−</span><b>100%</b><span>A+</span></div>
+                  <div class="toggle on"><span class="box"><svg class="i"><use href="#i-check"/></svg></span>跟随滚动</div>
+                  <div class="toggle"><span class="box"><svg class="i"><use href="#i-check"/></svg></span>居中</div>
+                  <div class="spacer"></div>
+                  <div class="toggle"><svg class="i"><use href="#i-more"/></svg></div>
+                </div>
+                <div class="preview-body">
+                  <div class="preview-doc">
+                    <p class="eyebrow">GUIDE · 01</p>
+                    <h1>安装指南</h1>
+                    <p>MDitor <strong>只做一件事</strong>：把 Markdown 文件编辑好。选择你的平台，三分钟开始写作。</p>
+                    <div class="callout"><b>提示：</b>所有快捷键都可以在命令面板中查到，按 <code>⌘⇧P</code> 打开。</div>
+                    <h2>系统要求</h2>
+                    <div class="table-wrap">
+                      <table>
+                        <thead><tr><th>平台</th><th>版本</th><th>运行时</th></tr></thead>
+                        <tbody>
+                          <tr><td>Windows</td><td>10 及以上</td><td>WebView2</td></tr>
+                          <tr><td>macOS</td><td>12 及以上</td><td>Apple Silicon</td></tr>
+                          <tr><td>Linux</td><td>Ubuntu 20.04+</td><td>WebKitGTK</td></tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <h2>快速安装</h2>
+                    <div class="codeblock">
+                      <div class="cb-head"><span>bash</span><span class="copy"><svg class="i" style="width:11px;height:11px"><use href="#i-copy"/></svg>复制</span></div>
+                      <pre><span class="com"># 通过 Homebrew 安装</span>
+<span class="fn">brew</span> install <span class="str">--cask</span> mditor</pre>
+                    </div>
+                    <h3>下一步</h3>
+                    <ul>
+                      <li class="done"><span class="check"></span><span>下载安装包</span></li>
+                      <li><span class="check"></span><span>阅读快速开始</span></li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="status">
+              <div class="left">
+                <span class="saved"><span class="dot"></span>已保存 14:32</span>
+                <span class="crumbs">docs <span>/</span> <b>guide.md</b> <span>/</span> 系统要求</span>
+              </div>
+              <div class="right">
+                <span>Ln 4, Col 20</span>
+                <span>1,204 字</span>
+                <span>Markdown</span>
+                <span class="sep"></span>
+                <div class="modeswitch"><span>源码</span><span class="on">双栏</span><span>直出</span></div>
+                <span>100%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. SETTINGS -->
+  <section class="artboard" data-artboard="settings">
+    <div class="artboard-label"><b>04 · 设置 / 亮色主题</b><span>1240 × 780</span><span class="tag">分区与统一控件</span></div>
+    <div class="frame light">
+      <div class="app">
+        <div class="menubar">
+          <div class="brand"><div class="mark">M</div><div class="name">MDitor</div></div>
+          <div class="menu-item">文件</div>
+          <div class="menu-item">编辑</div>
+          <div class="menu-item">查找</div>
+          <div class="menu-item">视图</div>
+          <div class="menu-item">转到</div>
+          <div class="menu-item">帮助</div>
+          <div class="spacer"></div>
+          <div class="cmd-hint"><span class="kbd">⌘⇧P</span><span>命令</span></div>
+        </div>
+        <div class="tabbar">
+          <div class="icon-btn"><svg class="i"><use href="#i-menu"/></svg></div>
+          <div class="tab active"><span class="dot"></span><span class="label">guide.md</span><span class="x">×</span></div>
+          <div class="tab"><span class="dot"></span><span class="label">README.md</span><span class="x">×</span></div>
+          <div class="icon-btn"><svg class="i"><use href="#i-plus"/></svg></div>
+          <div class="spacer"></div>
+        </div>
+        <div class="body">
+          <aside class="side">
+            <div class="side-head">
+              <div class="ws"><svg class="i"><use href="#i-folder-open"/></svg><span>docs</span></div>
+              <div class="icon-btn"><svg class="i"><use href="#i-refresh"/></svg></div>
+            </div>
+            <div class="side-tabs">
+              <div class="side-tab on"><svg class="i" style="width:13px;height:13px"><use href="#i-folder"/></svg>文件</div>
+              <div class="side-tab"><svg class="i" style="width:13px;height:13px"><use href="#i-list"/></svg>大纲</div>
+              <div class="side-tab"><svg class="i" style="width:13px;height:13px"><use href="#i-search"/></svg>搜索</div>
+            </div>
+            <div class="tree">
+              <div class="tree-row dir" style="padding-left:10px"><span class="tw">⌄</span><svg class="i"><use href="#i-folder-open"/></svg><span>docs</span></div>
+              <div class="tree-row" style="padding-left:34px"><span class="tw"></span><svg class="i"><use href="#i-file"/></svg><span>README.md</span></div>
+              <div class="tree-row active" style="padding-left:34px"><span class="tw"></span><svg class="i"><use href="#i-file"/></svg><span>guide.md</span></div>
+              <div class="tree-row" style="padding-left:34px"><span class="tw"></span><svg class="i"><use href="#i-file"/></svg><span>notes.md</span></div>
+            </div>
+          </aside>
+          <div class="main">
+            <div class="editor-wrap">
+              <div class="editor">
+                <div class="el"><span class="ln">1</span><span class="gut">⌄</span><span class="code"><span class="tk-h">#</span> <span class="tk-h">安装指南</span></span></div>
+                <div class="el"><span class="ln">2</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">3</span><span class="gut"></span><span class="code">MDitor <span class="tk-strong">只做一件事</span>：把 Markdown 文件编辑好。</span></div>
+                <div class="el on"><span class="ln">4</span><span class="gut"></span><span class="code">选择你的平台，三分钟开始写作。<span class="caret"></span></span></div>
+                <div class="el"><span class="ln">5</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">6</span><span class="gut">⌄</span><span class="code"><span class="tk-h">##</span> <span class="tk-h">系统要求</span></span></div>
+                <div class="el"><span class="ln">7</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">8</span><span class="gut"></span><span class="code"><span class="tk-pipe">|</span> 平台 <span class="tk-pipe">|</span> 版本 <span class="tk-pipe">|</span> 备注 <span class="tk-pipe">|</span></span></div>
+                <div class="el"><span class="ln">9</span><span class="gut"></span><span class="code"><span class="tk-pipe">| --- | --- | --- |</span></span></div>
+                <div class="el"><span class="ln">10</span><span class="gut"></span><span class="code"><span class="tk-pipe">|</span> Windows <span class="tk-pipe">|</span> 10+ <span class="tk-pipe">|</span> WebView2 <span class="tk-pipe">|</span></span></div>
+                <div class="el"><span class="ln">11</span><span class="gut"></span><span class="code"><span class="tk-pipe">|</span> macOS <span class="tk-pipe">|</span> 12+ <span class="tk-pipe">|</span> Apple Silicon <span class="tk-pipe">|</span></span></div>
+                <div class="el"><span class="ln">12</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">13</span><span class="gut"></span><span class="code"><span class="tk-list">-</span> <span class="tk-marker">[x]</span> 下载安装包</span></div>
+                <div class="el"><span class="ln">14</span><span class="gut"></span><span class="code"><span class="tk-list">-</span> <span class="tk-marker">[ ]</span> 阅读快速开始</span></div>
+              </div>
+              <div class="minimap" data-mm><div class="slider"></div></div>
+            </div>
+            <div class="status">
+              <div class="left"><span class="saved"><span class="dot"></span>已保存 14:32</span><span class="crumbs">docs <span>/</span> <b>guide.md</b></span></div>
+              <div class="right"><span>Ln 4, Col 20</span><span>1,204 字</span><div class="modeswitch"><span class="on">源码</span><span>双栏</span><span>直出</span></div><span>100%</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-mask">
+          <div class="settings-modal">
+            <div class="settings-head">
+              <h2>设置</h2>
+              <div class="settings-search"><svg class="i"><use href="#i-search"/></svg><span>搜索设置项…</span></div>
+              <div class="settings-close">×</div>
+            </div>
+            <div class="settings-body">
+              <div class="settings-nav">
+                <div class="nav-item on"><svg class="i"><use href="#i-sun"/></svg>外观</div>
+                <div class="nav-item"><svg class="i"><use href="#i-code"/></svg>编辑器</div>
+                <div class="nav-item"><svg class="i"><use href="#i-folder"/></svg>文件与搜索</div>
+                <div class="nav-item"><svg class="i"><use href="#i-keyboard"/></svg>键位</div>
+                <div class="nav-item"><svg class="i"><use href="#i-info"/></svg>关于</div>
+              </div>
+              <div class="settings-content">
+                <div class="sec-title">外观</div>
+                <div class="set-group">
+                  <div class="set-row">
+                    <div class="set-label"><b>主题</b><span>界面与编辑器的明暗风格，立即生效</span></div>
+                    <div class="seg"><span class="on">浅色</span><span>深色</span><span>跟随系统</span></div>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-label"><b>预览字体</b><span>阅读态使用的字体，源码始终为等宽字体</span></div>
+                    <div class="select">系统无衬线<svg class="i"><use href="#i-chevron-down"/></svg></div>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-label"><b>代码字体</b><span>编辑器与代码块</span></div>
+                    <div class="select">系统等宽<svg class="i"><use href="#i-chevron-down"/></svg></div>
+                  </div>
+                </div>
+                <div class="sec-title">编辑器</div>
+                <div class="set-group">
+                  <div class="set-row">
+                    <div class="set-label"><b>字号</b><span>编辑器字号，快捷键 ⌘= / ⌘−</span></div>
+                    <div class="stepper"><span>−</span><b>14</b><span>+</span></div>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-label"><b>行高</b><span>默认 1.50，建议 1.4–1.8</span></div>
+                    <div class="slider"></div><div class="slider-val">1.50</div>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-label"><b>自动换行</b><span>长行在窗口内折行</span></div>
+                    <div class="switch on"></div>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-label"><b>显示行号</b><span>在左侧显示行号与折叠标记</span></div>
+                    <div class="switch on"></div>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-label"><b>缩略图</b><span>编辑区宽度小于 480px 时自动隐藏</span></div>
+                    <div class="switch on"></div>
+                  </div>
+                </div>
+                <div class="sec-title">预览</div>
+                <div class="set-group">
+                  <div class="set-row">
+                    <div class="set-label"><b>跟随滚动</b><span>编辑与预览保持位置同步</span></div>
+                    <div class="switch on"></div>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-label"><b>居中排版</b><span>宽预览下限制正文行宽，约 40em</span></div>
+                    <div class="switch on"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="settings-foot">
+              <span class="ghost">恢复默认设置</span>
+              <span class="primary-light">完成</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. PALETTE -->
+  <section class="artboard" data-artboard="palette">
+    <div class="artboard-label"><b>05 · 命令面板 / 分组与快捷键</b><span>1240 × 780</span><span class="tag">可发现性</span></div>
+    <div class="frame dark">
+      <div class="app">
+        <div class="menubar">
+          <div class="brand"><div class="mark">M</div><div class="name">MDitor</div></div>
+          <div class="menu-item">文件</div>
+          <div class="menu-item">编辑</div>
+          <div class="menu-item">查找</div>
+          <div class="menu-item on">视图</div>
+          <div class="menu-item">转到</div>
+          <div class="menu-item">帮助</div>
+          <div class="spacer"></div>
+          <div class="cmd-hint"><span class="kbd">⌘⇧P</span><span>命令</span></div>
+        </div>
+        <div class="tabbar">
+          <div class="icon-btn"><svg class="i"><use href="#i-menu"/></svg></div>
+          <div class="tab active"><span class="dot"></span><span class="label">guide.md</span><span class="x">×</span></div>
+          <div class="tab"><span class="dot"></span><span class="label">README.md</span><span class="x">×</span></div>
+          <div class="icon-btn"><svg class="i"><use href="#i-plus"/></svg></div>
+          <div class="spacer"></div>
+        </div>
+        <div class="body">
+          <aside class="side">
+            <div class="side-head"><div class="ws"><svg class="i"><use href="#i-folder-open"/></svg><span>docs</span></div></div>
+            <div class="side-tabs"><div class="side-tab on">文件</div><div class="side-tab">大纲</div><div class="side-tab">搜索</div></div>
+            <div class="tree">
+              <div class="tree-row dir" style="padding-left:10px"><span class="tw">⌄</span><svg class="i"><use href="#i-folder-open"/></svg><span>docs</span></div>
+              <div class="tree-row" style="padding-left:34px"><svg class="i"><use href="#i-file"/></svg><span>README.md</span></div>
+              <div class="tree-row active" style="padding-left:34px"><svg class="i"><use href="#i-file"/></svg><span>guide.md</span></div>
+            </div>
+          </aside>
+          <div class="main">
+            <div class="editor-wrap">
+              <div class="editor">
+                <div class="el"><span class="ln">1</span><span class="gut">⌄</span><span class="code"><span class="tk-h">#</span> <span class="tk-h">安装指南</span></span></div>
+                <div class="el"><span class="ln">2</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">3</span><span class="gut"></span><span class="code">MDitor <span class="tk-strong">只做一件事</span>：把 Markdown 文件编辑好。</span></div>
+                <div class="el"><span class="ln">4</span><span class="gut"></span><span class="code">选择你的平台，三分钟开始写作。</span></div>
+                <div class="el"><span class="ln">5</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">6</span><span class="gut">⌄</span><span class="code"><span class="tk-h">##</span> <span class="tk-h">系统要求</span></span></div>
+                <div class="el"><span class="ln">7</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">8</span><span class="gut"></span><span class="code"><span class="tk-pipe">|</span> 平台 <span class="tk-pipe">|</span> 版本 <span class="tk-pipe">|</span> 备注 <span class="tk-pipe">|</span></span></div>
+                <div class="el"><span class="ln">9</span><span class="gut"></span><span class="code"><span class="tk-pipe">| --- | --- | --- |</span></span></div>
+                <div class="el"><span class="ln">10</span><span class="gut"></span><span class="code"><span class="tk-pipe">|</span> Windows <span class="tk-pipe">|</span> 10+ <span class="tk-pipe">|</span> WebView2 <span class="tk-pipe">|</span></span></div>
+              </div>
+              <div class="minimap" data-mm><div class="slider"></div></div>
+            </div>
+            <div class="status">
+              <div class="left"><span class="saved"><span class="dot"></span>已保存 14:32</span><span class="crumbs">docs <span>/</span> <b>guide.md</b></span></div>
+              <div class="right"><span>Ln 4, Col 20</span><span>1,204 字</span><div class="modeswitch"><span class="on">源码</span><span>双栏</span><span>直出</span></div><span>100%</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="overlay">
+          <div class="palette">
+            <div class="palette-input">
+              <svg class="i"><use href="#i-search"/></svg>
+              <span class="ph">输入命令或文件名…</span>
+              <span class="kbd">Esc</span>
+            </div>
+            <div class="pal-group">
+              <div class="pal-label">最近使用</div>
+              <div class="pal-row on"><svg class="i"><use href="#i-export"/></svg><span>导出 HTML</span><span class="kbd">⌘⇧E</span></div>
+              <div class="pal-row"><svg class="i"><use href="#i-sun"/></svg><span>切换浅色 / 深色主题</span><span class="kbd">⌘⇧L</span></div>
+              <div class="pal-row"><svg class="i"><use href="#i-settings"/></svg><span>设置</span><span class="kbd">⌘,</span></div>
+            </div>
+            <div class="pal-group">
+              <div class="pal-label">文件</div>
+              <div class="pal-row"><svg class="i"><use href="#i-file"/></svg><span>打开文件…</span><span class="kbd">⌘O</span></div>
+              <div class="pal-row"><svg class="i"><use href="#i-folder"/></svg><span>打开文件夹…</span><span class="kbd">⌘⇧O</span></div>
+              <div class="pal-row"><svg class="i"><use href="#i-plus"/></svg><span>新建文件</span><span class="kbd">⌘N</span></div>
+            </div>
+            <div class="pal-group">
+              <div class="pal-label">视图</div>
+              <div class="pal-row"><svg class="i"><use href="#i-columns"/></svg><span>双栏模式</span><span class="kbd">⌘⌥2</span></div>
+              <div class="pal-row"><svg class="i"><use href="#i-eye"/></svg><span>直出视图模式</span><span class="kbd">⌘⌥3</span></div>
+              <div class="pal-row"><svg class="i"><use href="#i-panel"/></svg><span>切换侧栏</span><span class="kbd">⌘B</span></div>
+            </div>
+            <div class="pal-foot"><span>共 66 条命令</span><span>↑↓ 选择 · Enter 执行 · Esc 关闭</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. MOBILE -->
+  <section class="artboard" data-artboard="mobile">
+    <div class="artboard-label"><b>06 · 移动端 / 直出</b><span>390 × 844</span><span class="tag">触控规格</span></div>
+    <div class="frame phone dark">
+      <div class="app">
+        <div class="phone-status"><span>9:41</span><span class="sig">5G ▮▮▮</span></div>
+        <div class="mob-bar">
+          <div class="mob-icon"><svg class="i"><use href="#i-menu"/></svg></div>
+          <div class="mob-title"><span>guide.md</span><svg class="i" style="width:11px;height:11px"><use href="#i-chevron-down"/></svg><span class="badge">3</span></div>
+          <div class="mob-modes">
+            <div class="mob-mode"><svg class="i"><use href="#i-code"/></svg></div>
+            <div class="mob-mode"><svg class="i"><use href="#i-columns"/></svg></div>
+            <div class="mob-mode on"><svg class="i"><use href="#i-eye"/></svg></div>
+          </div>
+          <div class="mob-icon"><svg class="i"><use href="#i-save"/></svg></div>
+          <div class="mob-icon"><svg class="i"><use href="#i-more"/></svg></div>
+        </div>
+        <div class="mob-content">
+          <div class="mob-doc">
+            <p class="eyebrow">GUIDE · 01</p>
+            <h1>安装指南</h1>
+            <p>MDitor 只做一件事：把 Markdown 文件编辑好。选择你的平台，三分钟开始写作。</p>
+            <div class="callout"><b>提示：</b>点击标题栏可切换标签；直出模式下语法标记会在光标进入时展开。</div>
+            <h2>快速安装</h2>
+            <div class="mob-code">
+              <div class="head"><span>bash</span><span class="copy">复制</span></div>
+              <pre><span class="kw">brew</span> install <span class="str">--cask</span> mditor</pre>
+            </div>
+            <h2>下一步</h2>
+            <ul>
+              <li class="done"><span class="check"></span><span>下载安装包</span></li>
+              <li><span class="check"></span><span>阅读快速开始</span></li>
+              <li><span class="check"></span><span>配置图片目录</span></li>
+            </ul>
+            <p>所有内容只保存在本地磁盘。MDitor 不建立数据库，也不上传文件。</p>
+          </div>
+        </div>
+        <div class="mob-format">
+          <div class="fi"><span class="strong">B</span>加粗</div>
+          <div class="fi"><span class="strong" style="font-style:italic">I</span>斜体</div>
+          <div class="fi"><svg class="i"><use href="#i-heading"/></svg>标题</div>
+          <div class="fi"><svg class="i"><use href="#i-list"/></svg>列表</div>
+          <div class="fi"><svg class="i"><use href="#i-link"/></svg>链接</div>
+        </div>
+        <div class="home"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. MOBILE TABS -->
+  <section class="artboard" data-artboard="mobile-tabs">
+    <div class="artboard-label"><b>07 · 移动端 / 标签选择 Sheet</b><span>390 × 844</span><span class="tag">补齐标签切换</span></div>
+    <div class="frame phone dark">
+      <div class="app">
+        <div class="phone-status"><span>9:41</span><span class="sig">5G ▮▮▮</span></div>
+        <div class="mob-bar">
+          <div class="mob-icon"><svg class="i"><use href="#i-menu"/></svg></div>
+          <div class="mob-title"><span>guide.md</span><svg class="i" style="width:11px;height:11px"><use href="#i-chevron-down"/></svg><span class="badge">3</span></div>
+          <div class="mob-modes">
+            <div class="mob-mode"><svg class="i"><use href="#i-code"/></svg></div>
+            <div class="mob-mode"><svg class="i"><use href="#i-columns"/></svg></div>
+            <div class="mob-mode on"><svg class="i"><use href="#i-eye"/></svg></div>
+          </div>
+          <div class="mob-icon"><svg class="i"><use href="#i-save"/></svg></div>
+        </div>
+        <div class="mob-content" style="opacity:.62">
+          <div class="mob-doc">
+            <p class="eyebrow">GUIDE · 01</p>
+            <h1>安装指南</h1>
+            <p>MDitor 只做一件事：把 Markdown 文件编辑好。选择你的平台，三分钟开始写作。</p>
+            <h2>快速安装</h2>
+            <div class="mob-code"><div class="head"><span>bash</span><span class="copy">复制</span></div><pre><span class="kw">brew</span> install <span class="str">--cask</span> mditor</pre></div>
+            <p>所有内容只保存在本地磁盘。MDitor 不建立数据库，也不上传文件。</p>
+          </div>
+        </div>
+        <div class="mob-format" style="opacity:.62">
+          <div class="fi"><span class="strong">B</span>加粗</div>
+          <div class="fi"><span class="strong" style="font-style:italic">I</span>斜体</div>
+          <div class="fi"><svg class="i"><use href="#i-heading"/></svg>标题</div>
+          <div class="fi"><svg class="i"><use href="#i-list"/></svg>列表</div>
+          <div class="fi"><svg class="i"><use href="#i-link"/></svg>链接</div>
+        </div>
+        <div class="home"></div>
+        <div class="sheet-mask"></div>
+        <div class="sheet">
+          <div class="sheet-grab"></div>
+          <div class="sheet-head"><b>标签</b><span class="count">3</span><span class="x">×</span></div>
+          <div class="sheet-row"><svg class="i"><use href="#i-file"/></svg><span>README.md</span><span class="dot"></span><span class="x">×</span></div>
+          <div class="sheet-row on"><svg class="i"><use href="#i-file"/></svg><span>guide.md</span><span class="check" style="margin-left:auto;color:var(--accent)"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg></span></div>
+          <div class="sheet-row"><svg class="i"><use href="#i-file"/></svg><span>notes.md</span><span class="x">×</span></div>
+          <div class="sheet-actions"><span>关闭其他</span><span>关闭全部</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8. COMPACT -->
+  <section class="artboard" data-artboard="compact">
+    <div class="artboard-label"><b>08 · 580px 桌面紧凑态</b><span>580 × 700</span><span class="tag">修复主壳消失</span></div>
+    <div class="frame compact dark">
+      <div class="app">
+        <div class="menubar">
+          <div class="brand"><div class="mark">M</div><div class="name">MDitor</div></div>
+          <div class="menu-item">文件</div>
+          <div class="menu-item">编辑</div>
+          <div class="menu-item">查找</div>
+          <div class="menu-item">视图</div>
+          <div class="menu-item">转到</div>
+          <div class="menu-item">帮助</div>
+          <div class="spacer"></div>
+        </div>
+        <div class="tabbar">
+          <div class="icon-btn"><svg class="i"><use href="#i-menu"/></svg></div>
+          <div class="tab active"><span class="dot"></span><span class="label">guide.md</span><span class="x">×</span></div>
+          <div class="tab"><span class="dot"></span><span class="label">README.md</span><span class="x">×</span></div>
+          <div class="icon-btn"><svg class="i"><use href="#i-plus"/></svg></div>
+          <div class="spacer"></div>
+          <div class="tab-overflow"><svg class="i"><use href="#i-chevron-down"/></svg></div>
+        </div>
+        <div class="body">
+          <div class="main">
+            <div class="editor-wrap">
+              <div class="editor">
+                <div class="el"><span class="ln">1</span><span class="gut">⌄</span><span class="code"><span class="tk-h">#</span> <span class="tk-h">安装指南</span></span></div>
+                <div class="el"><span class="ln">2</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">3</span><span class="gut"></span><span class="code">MDitor <span class="tk-strong">只做一件事</span>：把 Markdown 文件编辑好。</span></div>
+                <div class="el on"><span class="ln">4</span><span class="gut"></span><span class="code">选择你的平台，三分钟开始写作。<span class="caret"></span></span></div>
+                <div class="el"><span class="ln">5</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">6</span><span class="gut">⌄</span><span class="code"><span class="tk-h">##</span> <span class="tk-h">系统要求</span></span></div>
+                <div class="el"><span class="ln">7</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">8</span><span class="gut"></span><span class="code"><span class="tk-pipe">|</span> 平台 <span class="tk-pipe">|</span> 版本 <span class="tk-pipe">|</span> 备注 <span class="tk-pipe">|</span></span></div>
+                <div class="el"><span class="ln">9</span><span class="gut"></span><span class="code"><span class="tk-pipe">| --- | --- | --- |</span></span></div>
+                <div class="el"><span class="ln">10</span><span class="gut"></span><span class="code"><span class="tk-pipe">|</span> Windows <span class="tk-pipe">|</span> 10+ <span class="tk-pipe">|</span> WebView2 <span class="tk-pipe">|</span></span></div>
+                <div class="el"><span class="ln">11</span><span class="gut"></span><span class="code"><span class="tk-pipe">|</span> macOS <span class="tk-pipe">|</span> 12+ <span class="tk-pipe">|</span> Apple Silicon <span class="tk-pipe">|</span></span></div>
+                <div class="el"><span class="ln">12</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">13</span><span class="gut">⌄</span><span class="code"><span class="tk-h">##</span> <span class="tk-h">快速安装</span></span></div>
+                <div class="el"><span class="ln">14</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">15</span><span class="gut"></span><span class="code"><span class="tk-marker">```bash</span></span></div>
+                <div class="el"><span class="ln">16</span><span class="gut"></span><span class="code"><span class="tk-fn">brew</span> install <span class="tk-str">--cask</span> mditor</span></div>
+                <div class="el"><span class="ln">17</span><span class="gut"></span><span class="code"><span class="tk-marker">```</span></span></div>
+                <div class="el"><span class="ln">18</span><span class="gut"></span><span class="code"></span></div>
+                <div class="el"><span class="ln">19</span><span class="gut"></span><span class="code"><span class="tk-list">-</span> <span class="tk-marker">[x]</span> 下载安装包</span></div>
+                <div class="el"><span class="ln">20</span><span class="gut"></span><span class="code"><span class="tk-list">-</span> <span class="tk-marker">[ ]</span> 阅读快速开始</span></div>
+              </div>
+            </div>
+            <div class="status">
+              <div class="left"><span class="saved"><span class="dot"></span>已保存</span><span class="crumbs">docs <span>/</span> <b>guide.md</b></span></div>
+              <div class="right"><span>Ln 4, Col 20</span><span class="sep"></span><div class="modeswitch"><span class="on">源码</span><span>双栏</span><span>直出</span></div><span class="hide-sm">100%</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 9. TOKENS -->
+  <section class="artboard" data-artboard="tokens">
+    <div class="artboard-label"><b>09 · 设计令牌与组件状态</b><span>1240 × 560</span><span class="tag">实现依据</span></div>
+    <div class="frame tokens dark">
+      <div class="tokens-wrap">
+        <h2>MDitor Design Tokens</h2>
+        <p class="sub">组件只消费语义令牌；主题切换只替换这一层。所有文本与背景组合均达到 WCAG AA。</p>
+        <div class="tokens-grid">
+          <div>
+            <div class="tokens-block">
+              <h3>Dark · 核心色</h3>
+              <div class="swatches">
+                <div class="swatch"><div class="chip" style="background:#1b1e23"></div><div class="meta"><b>bg-editor</b>#1b1e23</div></div>
+                <div class="swatch"><div class="chip" style="background:#22262c"></div><div class="meta"><b>bg-side</b>#22262c</div></div>
+                <div class="swatch"><div class="chip" style="background:#61afef"></div><div class="meta"><b>accent</b>#61afef</div></div>
+                <div class="swatch"><div class="chip" style="background:#98c379"></div><div class="meta"><b>success</b>#98c379</div></div>
+                <div class="swatch"><div class="chip" style="background:#e06c75"></div><div class="meta"><b>error</b>#e06c75</div></div>
+              </div>
+              <div class="swatches" style="margin-top:8px">
+                <div class="swatch"><div class="chip" style="background:#d9dee5"></div><div class="meta"><b>fg</b>#d9dee5</div></div>
+                <div class="swatch"><div class="chip" style="background:#9aa5b1"></div><div class="meta"><b>fg-dim</b>#9aa5b1</div></div>
+                <div class="swatch"><div class="chip" style="background:#3b424b"></div><div class="meta"><b>border</b>#3b424b</div></div>
+                <div class="swatch"><div class="chip" style="background:#2c4a6b"></div><div class="meta"><b>selection</b>#2c4a6b</div></div>
+                <div class="swatch"><div class="chip" style="background:#8793a1"></div><div class="meta"><b>comment</b>#8793a1</div></div>
+              </div>
+            </div>
+            <div class="tokens-block" style="margin-top:18px">
+              <h3>Light · 核心色</h3>
+              <div class="swatches">
+                <div class="swatch"><div class="chip" style="background:#ffffff;box-shadow:inset 0 0 0 1px #d0d7de"></div><div class="meta"><b>bg-editor</b>#ffffff</div></div>
+                <div class="swatch"><div class="chip" style="background:#f1f3f5"></div><div class="meta"><b>bg-side</b>#f1f3f5</div></div>
+                <div class="swatch"><div class="chip" style="background:#0969da"></div><div class="meta"><b>accent</b>#0969da</div></div>
+                <div class="swatch"><div class="chip" style="background:#24292f"></div><div class="meta"><b>fg</b>#24292f</div></div>
+                <div class="swatch"><div class="chip" style="background:#57606a"></div><div class="meta"><b>fg-dim</b>#57606a</div></div>
+              </div>
+            </div>
+            <div class="tokens-block" style="margin-top:18px">
+              <h3>间距与圆角</h3>
+              <div class="radius-demo">
+                <span style="border-radius:4px">4</span>
+                <span style="border-radius:6px">6</span>
+                <span style="border-radius:8px">8</span>
+                <span style="border-radius:12px">12</span>
+                <span style="border:0;background:none;color:var(--faint);width:auto;white-space:nowrap">4 · 6 · 8 · 12 · 16 · 24 · 32</span>
+              </div>
+            </div>
+          </div>
+          <div>
+            <div class="tokens-block">
+              <h3>字体层级</h3>
+              <div class="type-scale">
+                <div class="type-row"><span class="sample" style="font-size:28px">写好 Markdown</span><span class="spec">28 / 1.25 · 700</span></div>
+                <div class="type-row"><span class="sample" style="font-size:20px">安装指南</span><span class="spec">20 / 1.3 · 700</span></div>
+                <div class="type-row"><span class="sample" style="font-size:16px">系统要求</span><span class="spec">16 / 1.4 · 650</span></div>
+                <div class="type-row"><span class="sample" style="font-size:13px;font-weight:400">正文使用阅读字体，行高 1.7</span><span class="spec">13 / 1.7 · 400</span></div>
+                <div class="type-row"><span class="sample" style="font-size:11px;font-weight:400;color:var(--dim)">状态栏与辅助信息</span><span class="spec">11 / 1.4 · 400</span></div>
+              </div>
+            </div>
+            <div class="tokens-block" style="margin-top:18px">
+              <h3>组件状态</h3>
+              <div class="demo-row">
+                <span class="demo-btn">主按钮</span>
+                <span class="demo-btn ghost">次按钮</span>
+                <span class="demo-switch"></span>
+                <span class="demo-toggle"><span class="box"><svg class="i"><use href="#i-check"/></svg></span>跟随滚动</span>
+                <span class="demo-tab">guide.md</span>
+                <span class="demo-kbd">⌘⇧P</span>
+              </div>
+              <p style="margin:12px 0 0;font-size:10.5px;line-height:1.7;color:var(--dim)">
+                状态不得只靠颜色：开关有形状变化，当前文件有左缘条，搜索有描边，错误有图标与文案。
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+  document.querySelectorAll('[data-mm]').forEach((mm) => {
+    const box = document.createElement('div');
+    box.className = 'mm';
+    for (let i = 0; i < 112; i++) {
+      const line = document.createElement('i');
+      const w = 26 + ((i * 37 + 13) % 62);
+      line.style.width = w + '%';
+      if (i % 13 === 0) line.className = 'h';
+      else if (i % 17 === 0) line.className = 'g';
+      else if (i % 29 === 0) line.className = 'c';
+      if (i % 11 === 0) line.style.opacity = '0';
+      box.appendChild(line);
+    }
+    mm.insertBefore(box, mm.firstChild);
+  });
+</script>
+</body>
+</html>

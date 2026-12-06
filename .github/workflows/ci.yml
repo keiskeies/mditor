@@ -1,0 +1,116 @@
+name: CI
+
+# Gates only: type check, lint, unit suite, Rust tests. Installers are built by
+# release.yml, and `npm run test:perf` lives in its own non-gating job because its
+# budgets are calibrated for an idle machine (see the note there).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "22"
+
+jobs:
+  frontend:
+    name: frontend (typecheck · lint · unit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit + contract suite
+        run: npm run test:unit
+
+  rust:
+    name: rust (cargo test · ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      # tauri links against the system webview, so the crate cannot even compile on
+      # Linux without these; the list is the upstream Tauri v2 set.
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # src/lib.rs calls tauri::generate_context!(), which embeds build.frontendDist
+      # (= ../dist) at compile time; with no dist/ tauri-build aborts before cargo
+      # reaches the tests. `npm run build` = tsc --noEmit + vite build.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Build the frontend the crate embeds
+        run: |
+          npm ci
+          npm run build
+
+      - name: cargo test
+        working-directory: src-tauri
+        run: cargo test --all-targets
+
+  perf:
+    # Informational, never blocking. test:perf measures keystroke latency against
+    # fixed budgets (P95 <= 30ms); GitHub runners are shared, and those budgets
+    # already produce false failures when the suite merely grows on a *local*
+    # machine — that is why m4-bench/m5-live-bench were split out of test:unit.
+    # Read these numbers, gate on them locally on an idle machine.
+    name: perf (informational · not a gate)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Performance budgets
+        run: npm run test:perf
