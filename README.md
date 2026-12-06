@@ -114,9 +114,13 @@ Desktop is fully wired for CI. Android and iOS have scaffolding and documented
 build steps but are not built by the pipeline; HarmonyOS Next has an ArkTS shell
 and a bridge adapter, verified by contract tests only.
 
+The Release workflow below has not run yet, so the three desktop rows describe
+what it is configured to produce — only the Windows installer has been built and
+installed, locally.
+
 | Platform | Artefacts | Status |
 |---|---|---|
-| Windows 10/11 x64 | NSIS installer (`.exe`), WiX (`.msi`) | CI, and the configuration is smoke-tested locally |
+| Windows 10/11 x64 | NSIS installer (`.exe`), WiX (`.msi`) | CI; NSIS built and installed locally, `.msi` untested |
 | macOS 12+ (arm64 + x86_64) | universal `.dmg` and `.app` | CI; **unsigned and un-notarised**, Gatekeeper will warn |
 | Linux | `.AppImage`, `.deb`, `.rpm` | CI (`ubuntu-22.04`, glibc-compatible baseline) |
 | Android 8+ | `.apk` | scaffolded under `src-tauri/android`, see `platform/android/README.md` |
