@@ -23,7 +23,14 @@
   --fg-on-accent: #10141a;
 
   --border: #3b424b;
-  --border-strong: #626d7a;
+  /* §5.7 SC 1.4.11 requires ≥3:1 for control edges, and controls are drawn on two
+     surfaces, not one: the editor (#1b1e23) and the sidebar/dialog (#22262c). The
+     original #626d7a cleared the first at 3.17 and missed the second at 2.89 — the
+     gate only asserted the editor, so settings' dialog frame, its nav marker and
+     its toggle edge all shipped under the line. #6b7683 is the smallest step on the
+     existing neutral ramp that clears both (3.62 / 3.29), and it keeps the same
+     headroom over the lighter surface that the light palette has (3.73 / 3.35). */
+  --border-strong: #6b7683;
 
   --accent: #61afef;
   --success: #98c379;

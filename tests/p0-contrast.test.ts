@@ -44,6 +44,11 @@ const DARK_PAIRS: Pair[] = [
   { label: "次级文字 / 编辑器", fg: "--fg-dim", bg: "--bg-editor" },
   { label: "次级文字 / 状态栏", fg: "--fg-dim", bg: "--bg-activity" },
   { label: "次级文字 / 侧栏", fg: "--fg-dim", bg: "--bg-side" },
+  // 抬起态背景上的全墨：`.x__btn:hover` 把背景换到 --bg-active 时把 --dim 的弱化墨
+  // 换回 --fg，靠的就是这一对。--fg-dim 配 --bg-active 只有 4.45，见
+  // p0-color-contract.test.ts 的「restores full ink on the … dim button's hover」。
+  { label: "hover 抬起态文字 / 活动底", fg: "--fg", bg: "--bg-active" },
+  { label: "错误 / 侧栏(对话框)", fg: "--error", bg: "--bg-side" },
   { label: "行号 / 编辑器", fg: "--editor-gutter-fg", bg: "--bg-editor" },
   { label: "强调 / 编辑器", fg: "--accent", bg: "--bg-editor" },
   { label: "强调 / 状态栏", fg: "--accent", bg: "--bg-activity" },
@@ -78,6 +83,8 @@ const LIGHT_PAIRS: Pair[] = [
   { label: "次级文字 / 状态栏", fg: "--fg-dim", bg: "--bg-activity" },
   { label: "次级文字 / 侧栏", fg: "--fg-dim", bg: "--bg-side" },
   { label: "次级文字 / 标签带", fg: "--fg-dim", bg: "--bg-tabs" },
+  { label: "hover 抬起态文字 / 活动底", fg: "--fg", bg: "--bg-active" },
+  { label: "错误 / 侧栏(对话框)", fg: "--error", bg: "--bg-side" },
   { label: "行号 / 编辑器", fg: "--editor-gutter-fg", bg: "--bg-editor" },
   { label: "强调 / 编辑器", fg: "--accent", bg: "--bg-editor" },
   { label: "强调 / 状态栏", fg: "--accent", bg: "--bg-activity" },
@@ -137,13 +144,20 @@ check("light", LIGHT, LIGHT_PAIRS);
 
 describe("non-text contrast — SC 1.4.11 control boundaries", () => {
   // §5.7: input and segmented-control edges need 3:1 against what surrounds them.
+  // Per surface, because that is what the SC actually says ("adjacent colors") and
+  // because `--border-strong` is drawn on two of them: the editor surface
+  // (`.findbar__input`, `.welcome__btn`) and the sidebar/dialog surface
+  // (`.settings` frame, `.settings__nav-item--on`, `.settings__toggle`). Checking
+  // only the editor is how a 2.89:1 boundary passed this gate for a whole palette.
   it.each([
-    ["dark", DARK],
-    ["light", LIGHT],
-  ] as const)("%s --border-strong clears 3:1 on the editor surface", (_name, tokens) => {
-    const r = contrastBetween(tokens, "--border-strong", "--bg-editor");
+    ["dark", "--bg-editor", DARK],
+    ["dark", "--bg-side", DARK],
+    ["light", "--bg-editor", LIGHT],
+    ["light", "--bg-side", LIGHT],
+  ] as const)("%s --border-strong clears 3:1 on the %s surface", (_name, surface, tokens) => {
+    const r = contrastBetween(tokens, "--border-strong", surface);
     expect(r, "border-strong must be a flat hex").not.toBeNull();
-    expect(round2(r!)).toBeGreaterThanOrEqual(AA_LARGE);
+    expect(round2(r!), `${surface} = ${tokens.get(surface)}`).toBeGreaterThanOrEqual(AA_LARGE);
   });
 });
 

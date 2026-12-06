@@ -37,8 +37,16 @@
   color: var(--fg);
   opacity: 0.92;
 }
-.menubar__item:hover,
-.menubar__item--open { background: var(--bg-hover); opacity: 1; }
+.menubar__item:hover { background: var(--bg-hover); opacity: 1; }
+/* 「打开」不是一个更重的 hover，而是另一个状态。§5.3.3 给这两个令牌各写了用途
+   （--bg-hover = hover，--bg-active = 选中/按下），合并成一条规则会让菜单标题在
+   下拉展开时与 merely 划过时长得一样，而此刻用户视线已在下拉里、正是需要知道
+   「这一列是当前菜单」的时刻。拆开后：hover→hover 令牌、open→按下令牌，
+   两个都是 §5.3.3 既有值，不自造色。
+   顺带记录实测：activity→hover 的底色步进只有 ΔL* 1.34（浅色 -2.91），
+   但墨色同时从 opacity .92 升到 1（深色 8.69→9.56、浅色 10.55→12.36），
+   是两条都偏弱的通道而非「只有背景」；open 用 --bg-active 后步进为 ΔL* 5.82。 */
+.menubar__item--open { background: var(--bg-active); opacity: 1; }
 .menu {
   position: absolute;
   top: 100%;
@@ -223,9 +231,15 @@
 .sidebar__tree {
   padding: 4px 0;
   user-select: none;
-  outline: none;
   min-height: 100%;
 }
+/* §5.7 SC 2.4.7. `.sidebar__tree` is the focusable widget (tabIndex=0, keydown
+ * handler) and this rule's `outline: none` deleted its only focus indicator — Tab
+ * into the file list was invisible. The ring is the global one (tokens.css), inset
+ * because the scroller fills the panel: offset +2px would fall outside the sidebar
+ * and be clipped, which is why the flush-filling `.mob-sheet__row` uses -2px too.
+ */
+.sidebar__tree:focus-visible { outline-offset: -2px; }
 .tree__bar,
 .tree__bar { display: flex; align-items: center; justify-content: space-between; padding: 2px 8px 4px; }
 .tree__root {
@@ -419,6 +433,11 @@
 }
 .conflict-bar__btn:hover { background: var(--bg-active); }
 .conflict-bar__btn--dim { color: var(--fg-dim); }
+/* --dim 只在静息态弱化（--bg-hover 上 5.17:1）；:hover 把背景抬到 --bg-active 后
+   弱化墨只剩 4.45:1（dark，12px 不达 AA）。换回全墨 = 8.24:1，与 .tab__close:hover
+   同一手法。作用在 --dim:hover（0,2,0 > 0,1,0）而不是通用 :hover 上，是为了不去
+   覆盖其它变体自己的 hover。 */
+.conflict-bar__btn--dim:hover { color: var(--fg); }
 /* FR-file-09 compare (M9 slice 4): the side-by-side diff overlay. Reuses the
    shared `.quickmask` backdrop so it sits at the same layer as the other
    overlays; the body is a two-pane table with add/del highlighting. */
@@ -459,7 +478,6 @@
   cursor: pointer;
 }
 .conflictdiff__close:hover { background: var(--bg-hover); color: var(--fg); }
-.conflictdiff__close:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 .conflictdiff__body { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0; overflow: auto; }
 .conflictdiff__pane { font-family: var(--ed-font-family, ui-monospace, Consolas, monospace); font-size: 13px; line-height: 1.5; min-width: 0; }
 .conflictdiff__pane + .conflictdiff__pane { border-left: 1px solid var(--border); }
@@ -478,7 +496,10 @@
 }
 .conflictdiff__row { padding: 1px 12px; white-space: pre-wrap; word-break: break-word; min-height: 1.5em; }
 .conflictdiff__row--del { background: color-mix(in srgb, var(--error) 16%, transparent); }
-.conflictdiff__row--add { background: color-mix(in srgb, #4ec9b0 18%, transparent); }
+/* Same role as the --del rule above, so the same token layer and the same 16% —
+   a tint asymmetry between the two halves of one diff has no design basis.
+   Ink (--fg) over the row blended on --bg-dialog: 8.09:1 dark, 11.81:1 light (AA). */
+.conflictdiff__row--add { background: color-mix(in srgb, var(--success) 16%, transparent); }
 .conflictdiff__empty { padding: 32px; text-align: center; color: var(--fg-dim); font-size: 13px; }
 .conflictdiff__foot {
   padding: 8px 14px;
@@ -522,20 +543,6 @@
 .minimap:hover { cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   .minimap__slider { transition: none; }
-}
-.editor-area__input {
-  flex: 1;
-  resize: none;
-  border: none;
-  outline: none;
-  background: var(--bg-editor);
-  color: var(--fg);
-  font-family: var(--ed-font-family, var(--font-mono));
-  font-size: var(--ed-font-size, 14px);
-  line-height: var(--ed-line-height, 1.5);
-  padding: 8px 0 8px 12px;
-  white-space: pre-wrap;
-  tab-size: 4;
 }
 
 /* ---------------- 品牌字标 (F-16, panels/BrandMark.tsx) ---------------- */
@@ -673,6 +680,8 @@
   background: none;
   border: 0;
   padding: 0;
+  height: var(--status-h);
+  line-height: var(--status-h);
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -680,7 +689,15 @@
   cursor: pointer;
 }
 .breadcrumb__crumb:hover { color: var(--fg); text-decoration: underline; }
-.breadcrumb__crumb:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+/* §5.7 SC 2.4.7, inset for the same reason as `.mob-sheet__row`: the ring cannot
+ * sit outside. `.breadcrumb` clips (overflow) and the crumb lives in the `--status-h`
+ * 24px bar, so the retired `offset: 2px` drew its lower half outside the window —
+ * the focus indicator was not thin, it was unseeable. The crumb now fills the bar's
+ * height (`line-height` centres the glyphs) so a band drawn 2–4px inside the edge has
+ * room and still misses the text; a padding-based version would have eaten the
+ * separator's 6px gap.
+ */
+.breadcrumb__crumb:focus-visible { outline-offset: -2px; }
 /* the deepest crumb is the section the reader is in: it reads like the Outline
    panel's active row. The marker is a class the component sets (`--current`), not
    a structural selector, so the identity is in the DOM and testable — a bare
@@ -708,7 +725,14 @@
   cursor: pointer;
 }
 .statusbar__cell--btn:hover { color: var(--fg); text-decoration: underline; }
-.statusbar__cell--btn:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+/* §5.7 SC 2.4.7, inset for the same reason as `.breadcrumb__crumb` directly above:
+ * this cell is `min-height: 24px` inside a `--status-h: 24px` bar that is the last
+ * row of an `overflow: hidden` root, so the global `offset: 2px` ring had half of
+ * itself — the bottom half — outside the window. Inset needs no padding here
+ * because the box is already 24px and the text is centred: the band is drawn 2–4px
+ * from the edge, clear of the glyphs.
+ */
+.statusbar__cell--btn:focus-visible { outline-offset: -2px; }
 .modeswitch {
   display: flex;
   border: 1px solid var(--border);
@@ -760,7 +784,13 @@
   color: var(--fg);
   font-size: 13px;
 }
-.findbar__input:focus { outline: none; border-color: var(--accent); }
+/* Text fields keep the accent border as the *always-on* cue (mouse focus must show
+ * something) and take the global 2px ring for keyboard focus. `outline: none` used to
+ * suppress the ring here, which failed SC 2.4.7; the border alone is 6.43:1 dark /
+ * 4.67:1 light against the panel, so it clears the 3:1 that SC 1.4.11 asks of a
+ * control boundary. `--accent` vs the resting `--border` is 4.30 / 3.57, ΔL* 41.
+ */
+.findbar__input:focus { border-color: var(--accent); }
 .findbar__count {
   min-width: 52px;
   text-align: right;
@@ -785,6 +815,15 @@
 /* in-editor match painting (src/editor/find/state.ts classes) */
 .cm-editor .cm-searchMatch { background: var(--editor-search-match); }
 .cm-editor .cm-searchMatch--active { background: var(--editor-search-current); color: var(--editor-search-current-fg); }
+/* §5.7 SC 2.4.7 for the largest focusable region in the app. cmTheme.ts removes the
+ * base theme's `1px dotted #212121` (1.04:1 on the dark editor, so no indicator), and
+ * the focus lands on `.cm-content`, not `.cm-editor`, so the global ring would frame
+ * only the text column and leave the gutters out. This frames the whole editor — and
+ * only for a keyboard focus: a frame that persisted while typing would put a hard
+ * accent edge round the one surface §5.4 asks to keep calm. Inset because the editor
+ * is flush with the window edge and the resizer, like `.sidebar__tree`.
+ */
+.cm-editor:has(.cm-content:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* ---------------- M6 global search panel (FR-search-04) ---------------- */
 .searchpanel { display: flex; flex-direction: column; min-height: 0; }
@@ -800,7 +839,7 @@
   color: var(--fg);
   font-size: 12px;
 }
-.searchpanel__input:focus { outline: none; border-color: var(--accent); }
+.searchpanel__input:focus { border-color: var(--accent); }
 .searchpanel__filter { margin: 0 6px; width: auto; flex: none; }
 .searchpanel__tog {
   height: 24px;
@@ -986,8 +1025,11 @@
 .dirtyask__btn:hover { background: var(--bg-active); }
 .dirtyask__btn--go { background: var(--accent); border-color: var(--accent); color: var(--fg-on-accent); }
 .dirtyask__btn--go:hover { filter: brightness(1.08); }
+/* 同 .conflict-bar__btn--dim：弱化墨在 hover 背景上只有 4.45:1。写在 --dim:hover 上
+   而不是通用 :hover，否则 (0,2,0) 会盖掉 --go 的 color: --fg-on-accent（0,1,0），
+   把强调色按钮的文字换成前景墨——那是另一个更糟的对比度。 */
 .dirtyask__btn--dim { color: var(--fg-dim); }
-.dirtyask__btn:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.dirtyask__btn--dim:hover { color: var(--fg); }
 .quick__empty { padding: 10px 14px; color: var(--fg-dim); }
 /* §5.6 「命令面板无结果」 说明 — the suggestion is a second line under the frozen 标题,
    a step quieter but still above the AA floor (hence --fg-dim, not --fg-faint). */
@@ -1444,7 +1486,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
 }
-.settings__search:focus { outline: 1px solid var(--accent); }
+.settings__search:focus { border-color: var(--accent); }
 /* 《02》 画板 4 header: 标题 + 全局搜索 + 关闭. The 关闭 is the header's own, so the
    foot's 完成 can stay the single primary action instead of doubling as the X. */
 .settings__x {
@@ -1547,7 +1589,7 @@
 }
 .settings__num:focus,
 .settings__text:focus,
-.settings__select:focus { outline: 1px solid var(--accent); }
+.settings__select:focus { border-color: var(--accent); }
 /* 开关 34×18 轨道, 18px 滑块, 热区 ≥24×24. The real checkbox is stretched over the
    track and left transparent, so the whole 34×24 is the target and the native
    `checkbox` role (which the tests and a screen reader both use) survives. */
@@ -1637,7 +1679,7 @@
 }
 .settings__value, .settings__range { font-size: 11px; color: var(--fg-dim); font-variant-numeric: tabular-nums; }
 .settings__hint { grid-column: 1 / -1; font-size: 11px; line-height: 1.4; color: var(--fg-dim); }
-.settings__hint--bad { color: #e5534b; }
+.settings__hint--bad { color: var(--error); }
 .settings__later { font-size: 11px; color: var(--fg-dim); font-style: italic; }
 /* The 「没有匹配的设置项」 state is the shared `.emptystate` block: §5.6's three cells
    (标题 / 说明 / 主行动) are props of `EmptyState`, not a second style here. */
@@ -1837,7 +1879,6 @@
   transform: translateX(-50%);
 }
 .app[data-ui-mode="mobile"] .mob-toolbar__btn:active { background: var(--bg-hover); }
-.app[data-ui-mode="mobile"] .mob-toolbar__btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* The title is a button now (F-13: clicking it was a no-op). It owns the leftover
    width, so it is also the one control that cannot be covered by a neighbour's hot
@@ -1874,7 +1915,6 @@
 }
 .app[data-ui-mode="mobile"] .mob-toolbar__title[aria-disabled="true"] { cursor: default; }
 .app[data-ui-mode="mobile"] .mob-toolbar__title:active:not([aria-disabled="true"]) { background: var(--bg-hover); }
-.app[data-ui-mode="mobile"] .mob-toolbar__title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .app[data-ui-mode="mobile"] .mob-toolbar__name {
   min-width: 0;
   overflow: hidden;
@@ -1926,7 +1966,6 @@
   color: var(--fg-on-accent);
   border-color: var(--accent);
 }
-.app[data-ui-mode="mobile"] .mob-toolbar__mode:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* The mobile shell has the toolbar, so the statusbar's content lives there. This
    is the only case where the statusbar is hidden at all (§5.5.1). */
@@ -1979,7 +2018,6 @@
   transform: translateX(-50%);
 }
 .app[data-ui-mode="mobile"] .mob-format__btn:active { background: var(--bg-hover); }
-.app[data-ui-mode="mobile"] .mob-format__btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* FR-nav-06: a format command with no editor to act on stays in the row (the user learns
    the action exists) but reads as inert instead of looking tappable. */
 .app[data-ui-mode="mobile"] .mob-format__btn[data-enabled="0"] {
@@ -2085,7 +2123,7 @@
   transform: translate(-50%, -50%);
 }
 .mob-sheet__x:hover { background: var(--bg-hover); color: var(--fg); }
-.mob-sheet__x:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mob-sheet__x:focus-visible { outline-offset: -2px; }
 .mob-sheet__list {
   list-style: none;
   margin: 0;
@@ -2114,7 +2152,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 .mob-sheet__item .mob-sheet__row:active { background: var(--bg-hover); }
-.mob-sheet__row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mob-sheet__row:focus-visible { outline-offset: -2px; }
 /* The current tab is accent ink + a check, not an accent fill: a full-width accent
    bar would fight the 脏点 for attention and drop `--fg` onto the accent fill. */
 .mob-sheet__item[data-active="1"] .mob-sheet__row { color: var(--accent); font-weight: 600; }
@@ -2149,7 +2187,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 .mob-sheet__rowx:hover { background: var(--bg-hover); color: var(--fg); }
-.mob-sheet__rowx:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mob-sheet__rowx:focus-visible { outline-offset: -2px; }
 .mob-sheet__foot {
   flex: 0 0 auto;
   display: flex;
@@ -2180,7 +2218,6 @@
   transform: translate(-50%, -50%);
 }
 .mob-sheet__btn:hover:not(:disabled) { background: var(--bg-hover); }
-.mob-sheet__btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mob-sheet__btn:disabled { color: var(--fg-faint); border-color: var(--border); cursor: default; }
 
 /* ---------------- mobile overflow menu (F-13, 《02》 §6 「设置/导出/查找收进 ⋯」) --
@@ -2218,7 +2255,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 .mob-menu__item:active { background: var(--bg-hover); }
-.mob-menu__item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mob-menu__item:focus-visible { outline-offset: -2px; }
 .mob-menu__item[aria-disabled="true"] { color: var(--fg-faint); cursor: default; background: transparent; }
 .mob-menu__label { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mob-menu__accel { flex: 0 0 auto; font-family: var(--font-mono); font-size: 11px; color: var(--fg-dim); }

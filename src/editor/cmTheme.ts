@@ -24,6 +24,14 @@ export function fontTheme(fontSize: number, lineHeight: number, fontFamily?: str
       padding: "8px 0 24vh 0",
     },
     ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--editor-caret, #61afef)" },
+    // CodeMirror's base theme paints `1px dotted #212121` here (§5.7 SC 2.4.7). That
+    // is 1.04:1 against `--bg-editor` in dark — the app's largest focusable region
+    // had no visible focus indicator at all — and 16:1 in light, so the same click
+    // drew a dark dotted frame in one theme and nothing in the other. We take the
+    // indicator back: the caret plus `.cm-activeLine` answer "where am I" for a
+    // pointer, and `.cm-editor:has(.cm-content:focus-visible)` in app.css rings the
+    // frame for the keyboard, which is the case 2.4.7 is actually about.
+    "&.cm-focused": { outline: "none" },
     // Unfocused editor keeps a visible but quieter selection (§5.2.1).
     ".cm-selectionBackground, ::selection": {
       backgroundColor: "var(--editor-selection-blur, #2b3947)",
