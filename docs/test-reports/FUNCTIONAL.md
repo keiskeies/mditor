@@ -529,3 +529,66 @@ run #2 两端同绿。结论：`is_under` / `authorize` 的实现从一开始就
 4. B70 未能本地复现（13.3），若日后再次出现需重新判断是否为更深的挂载时序问题。
 5. 遗留项与上一轮相同：HKCU 下四个孤立裸 ProgID（`md|markdown|mdown|mkd`）无处置决定；`src/main.tsx` 的 `?mobile=1`
    调试开关保留与否未定；`shots/` 之外无视觉回归；`3,785,224 B` 安装包仍未登记 sha256。
+
+## 14. 追加轮（v1.0.32）：门禁首次全绿 + 更正 v1.0.31 的两处失真
+
+### 14.1 本轮改了什么
+
+1. 只改了文档。产品代码、Rust 代码、`ci.yml`、`release.yml`、测试文件全部未动。
+2. `9985c97` 从 `FUNCTIONAL.md` §13 尾部截除了误写入的生成脚本代码（详见 §14.5）。
+
+### 14.2 门禁（本轮末次实测，非引用上一轮）
+
+- `npm run typecheck` 退出 0；`npm run lint`（`--max-warnings 0`）退出 0。
+- `npm run test:unit`：**121 files / 2,232 tests** 全绿；`tests/m-doc-structure-contract.test.ts` 11/11。
+- `npm run test:perf`（本机）：m5 **4/4**、m4 **13/13**；keystroke P50=8.00ms / P95=13.77ms / max=34.30ms，
+  full-dispatch P95=5.56ms，`single 18400-char block renderDoc` 163.2ms（预算 300ms）。
+- CI run #3 @ `9f3693f`：`frontend` success、`rust (ubuntu-latest)` success、`rust (windows-latest)` success，
+  三项门禁首次同时通过；`perf` failure（见 §14.4，非门禁）。
+
+### 14.3 更正一：CI 失败细节本来就读得到
+
+§13.5 说 perf 到底是哪一项超预算要靠断言位置反推。不成立。可用的调用链是：
+`GET /repos/keiskeies/mditor/actions/runs/<id>/jobs` 取失败作业的 `id`，再
+`GET /repos/keiskeies/mditor/check-runs/<job-id>/annotations`，返回的就是 vitest 原文，含文件、行号与
+expected/received 差分——B70 的定位（`p1-doc-length-dom.test.tsx:62` 读到 `beforeEach` 的重置值）本来就来自它。
+上一轮之所以记成「读不到」，是把 `check-runs/<id>/output.annotations`（确实为空）当成了这个端点。
+仍然拿不到的只有完整 stdout：`actions/jobs/<id>/logs` 匿名访问返回 403，且本机不可达 `github.com`。
+
+### 14.4 更正二：perf 的失败是可复现的主机争用，不是抖动
+
+同一断言 `tests/m4-bench.test.ts:195`（`expect(ms).toBeLessThan(300)`）三跑对照：
+
+| 跑 | 结论 | 实测 |
+|---|---|---|
+| run #1 @ `2fcf7ea` | success | — |
+| run #2 @ `96e75eb` | failure | 447.9ms |
+| run #3 @ `9f3693f` | failure | **477.4ms** |
+| 本机（本轮） | 通过 | 163.2ms |
+
+两次失败同向、量级一致（约为本地的 2.7–2.9×），称之为「抖动」是不准确的：它是稳定发生的主机争用。
+该文件头部本来就登记了这个口径——预算是 wall-clock，`test:unit` 的 121 个 jsdom worker 压满机器时同一组测量劣化
+2–9×（91.0/303.9/940.9 对 solo 42.2/139.7/80.4，预算 90/300/900），只有闲置机器数字可与 §7.5 对照；
+而 `perf` 作业与 `frontend` 的 121 文件套件在同一 runner class 上并发，正好落进这个劣化区间。
+结论分两层：产品侧无回归（本机 m4 13/13、m5 4/4，最慢项 163.2ms 距预算仍有 1.8× 余量）；
+CI 侧这一项今后**每次都会红**，`continue-on-error` 只是让它不阻塞。裁决未做，候选口径有三：
+给 CI 单独放宽该预算、维持现状把它当已知噪声、或接受常红。三者都改变「门禁读数」的含义，故不在本轮擅自选定。
+
+### 14.5 一处流程缺陷：结构契约管不住尾部垃圾内容
+
+§13 的正文是用脚本从生成器里切出来再拼接的，切分用的分隔符已因编辑失配，于是 `def patch(...)` 及其后
+约 70 行脚本源码被当作正文追加进 `FUNCTIONAL.md`（`9985c97` 截除，截断点是唯一一行独立的 `"""`，
+并断言截断前一行是 §13.6 第 5 项的收尾文本）。事后核对：契约 11 项在**含垃圾的版本上同样全绿**——
+它检查行尾成对、BOM、空行连段、标题唯一、小节编号连续、套件计数配对，而 Python 代码恰好满足这些。
+所以「契约绿」不等于「写入内容正确」；本轮起对这两个文件改完必做人工读回（read-back），
+本轮就是靠读回发现的。未新增契约条目：能从结构上区分「正文」与「误粘贴代码」的断言并不存在，
+硬造一条只会变成对具体字样的硬编码。
+
+### 14.6 未收口（如实列出，不得视为已完成）
+
+1. CI 上 `perf` 的 300ms 预算如何处置未决（§14.4 三个候选口径），在它被裁决前 `perf` 每次跑都会红。
+2. `release.yml` 从未真实运行：仓库无 `v*` tag，`workflow_dispatch` 亦未手动触发；v1.0.31 对它的核对全部是静态的，
+   macOS universal 与 Linux appimage/deb/rpm 的产物路径仍未经执行验证。
+3. B70 仍未本地复现（加压重跑旧顺序三次全绿），若复发需重新判断是否为更深的挂载时序问题。
+4. 遗留项与前轮相同：HKCU 下四个孤立裸 ProgID（`md|markdown|mdown|mkd`）无处置决定；`src/main.tsx` 的 `?mobile=1`
+   调试开关保留与否未定；无视觉回归 harness；`3,785,224 B` 安装包仍未登记 sha256。
