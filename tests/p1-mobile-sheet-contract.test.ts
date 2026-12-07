@@ -141,12 +141,32 @@ describe("the doc still states the numbers F-13 implements", () => {
     expect(docLine(DOC02, "打开时焦点移入 Sheet")).toMatch(/关闭后回到标题按钮/);
   });
 
-  it("《02》 §6 keeps 查找 / 设置 / 导出 in the ⋯, which is what the bar ships", () => {
+  it("《02》 §6 keeps 查找 / 设置 / 导出 in the ⋯, and 《01》 §5.5 names the full row set", () => {
     expect(docLine(DOC02, "设置/导出/查找收进")).toMatch(/收进.{0,3}⋯/);
     const list = /const OVERFLOW_CMDS = \[([^\]]*)\]/.exec(BAR_TS);
     if (!list) throw new Error("mobileToolbar.ts no longer has an OVERFLOW_CMDS list");
     const ids = [...list[1]!.matchAll(/"([a-z]+\.[a-zA-Z]+)"/g)].map((m) => m[1]!);
-    expect(ids).toEqual(["find.inDoc", "view.settings", "view.exportHtml"]);
+    // 《01》 §5.5 is the authority for *which* rows the phone gets; the bar must carry every
+    // one of them, in the order the doc lists them. A reworded spec line breaks here rather
+    // than leaving the mobile shell silently down three entries (the original F-13 failure).
+    const OVERFLOW_BY_DOC_NAME: Record<string, string> = {
+      设置: "view.settings",
+      导出: "view.exportHtml",
+      查找: "find.inDoc",
+      切换主题: "view.themeToggle",
+    };
+    const spec = docLine(DOC01, "提供：设置、导出 HTML、查找、切换主题");
+    const named = Object.keys(OVERFLOW_BY_DOC_NAME).filter((n) => spec.includes(n));
+    expect(named.length, "《01》 §5.5 stopped naming the ⋯ rows").toBe(4);
+    const wanted = named.map((n) => OVERFLOW_BY_DOC_NAME[n]!);
+    for (const id of wanted) expect(ids, `《01》 §5.5 asks for ${id} in the ⋯`).toContain(id);
+    expect(
+      ids.filter((id) => wanted.includes(id)),
+      "the documented rows must keep the documented order",
+    ).toEqual(wanted);
+    // 打印 is the one addition: the command exists, and its only other entry is the preview
+    // toolbar's `⋯`, which a phone in 源码 mode never shows.
+    expect(ids.filter((id) => !wanted.includes(id))).toEqual(["view.printDoc"]);
   });
 });
 

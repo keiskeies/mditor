@@ -276,13 +276,13 @@ describe("the bar itself: icons instead of emoji, names instead of nothing", () 
 });
 
 describe("⋯ overflow: the commands the desktop bars own stay reachable", () => {
-  it("lists 查找 / 设置 / 导出 HTML with their chords and runs the one that is enabled", async () => {
+  it("lists 《01》§5.5's five entries in the documented order and runs the one that is enabled", async () => {
     await freshMobile();
     openTab("a.md");
     let ran: string | null = null;
     commandsMod.commands.register({ id: "find.inDoc", titleKey: "cmd.findInDoc", run: () => void (ran = "find.inDoc") });
     commandsMod.commands.register({ id: "view.settings", titleKey: "cmd.settings", run: () => void (ran = "view.settings") });
-    // view.exportHtml is deliberately left unregistered: the menu must show it as
+    // The other three are deliberately left unregistered: the menu must show them as
     // unavailable rather than pretend (FR-nav-06's other half).
     await mount();
     const more = screen.getByTestId("mob-more");
@@ -290,15 +290,22 @@ describe("⋯ overflow: the commands the desktop bars own stay reachable", () =>
     fireEvent.click(more);
     const menu = screen.getByTestId("mob-more-menu");
     const items = within(menu).getAllByRole("menuitem");
-    expect(items.map((x) => x.getAttribute("data-cmd"))).toEqual(["find.inDoc", "view.settings", "view.exportHtml"]);
-    expect(items[2]?.getAttribute("aria-disabled")).toBe("true");
+    expect(items.map((x) => x.getAttribute("data-cmd"))).toEqual([
+      "view.settings",
+      "view.exportHtml",
+      "find.inDoc",
+      "view.themeToggle",
+      "view.printDoc",
+    ]);
+    expect(items[0]?.getAttribute("aria-disabled")).toBe("false");
+    for (const i of [1, 3, 4]) expect(items[i]?.getAttribute("aria-disabled")).toBe("true");
     // The chord travels with the entry, read from the live binding table: 查找 prints its
-    // real Mod+F, and the two commands with no chord print nothing at all. A chip that
+    // real Mod+F, and the commands with no chord print nothing at all. A chip that
     // invented a shortcut would be worse than an empty column (F-19 is about exactly that).
-    expect(items[0]?.querySelector(".chord[data-command='find.inDoc']")).not.toBeNull();
-    expect(items[1]?.querySelector(".chord")).toBeNull();
-    expect(items[1]?.querySelector(".mob-menu__accel")?.textContent).toBe("");
-    fireEvent.click(items[0]!);
+    expect(items[2]?.querySelector(".chord[data-command='find.inDoc']")).not.toBeNull();
+    expect(items[0]?.querySelector(".chord")).toBeNull();
+    expect(items[0]?.querySelector(".mob-menu__accel")?.textContent).toBe("");
+    fireEvent.click(items[2]!);
     expect(ran).toBe("find.inDoc");
     expect(screen.queryByTestId("mob-more-menu")).toBeNull();
   });
@@ -335,7 +342,10 @@ describe("⋯ overflow: the commands the desktop bars own stay reachable", () =>
     fireEvent.click(more);
     const menu = screen.getByTestId("mob-more-menu");
     const rows = within(menu).getAllByRole("menuitem") as HTMLElement[];
-    expect(rows).toHaveLength(3);
+    // The row set is the contract test's job (read from 《01》 §5.5); this one walks them,
+    // so it reads the count rather than restating a number that lives elsewhere.
+    expect(rows.length).toBeGreaterThan(2);
+    const last = rows[rows.length - 1]!;
     // APG: 「Each item in the menu has `tabindex` set to `-1`」 — the menu is one Tab stop.
     expect(rows.every((r) => r.getAttribute("tabindex") === "-1")).toBe(true);
     await waitFor(() => expect(document.activeElement).toBe(rows[0]!));
@@ -343,11 +353,11 @@ describe("⋯ overflow: the commands the desktop bars own stay reachable", () =>
     fireEvent.keyDown(rows[0]!, { key: "ArrowDown" });
     expect(document.activeElement).toBe(rows[1]!);
     fireEvent.keyDown(rows[1]!, { key: "End" });
-    expect(document.activeElement).toBe(rows[2]!);
+    expect(document.activeElement).toBe(last);
     // 不回绕：末端再按 ↓ 停住，与 menubar 那一支同源同判。
-    fireEvent.keyDown(rows[2]!, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(rows[2]!);
-    fireEvent.keyDown(rows[2]!, { key: "Home" });
+    fireEvent.keyDown(last, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(last);
+    fireEvent.keyDown(last, { key: "Home" });
     expect(document.activeElement).toBe(rows[0]!);
 
     fireEvent.keyDown(window, { key: "Escape" });

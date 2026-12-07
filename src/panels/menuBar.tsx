@@ -45,6 +45,12 @@ export const MENUS: Menu[] = [
       { command: "file.saveAs", accel: "Mod+Shift+S" },
       { command: "file.saveAll", accel: "Mod+Alt+S" },
       { sep: true },
+      // 《01》 F-18: the export/print commands existed but were only reachable from the
+      // preview toolbar's `⋯`, which does not exist in the default 源码 mode. No accel —
+      // 裁决 41 freezes 附录 A and assigns none (precedent `edit.trimTrailingWhitespace`).
+      { command: "view.exportHtml" },
+      { command: "view.printDoc" },
+      { sep: true },
       { command: "tab.close", accel: "Mod+W" },
       // FR-tab-02: the same actions the tab right-click menu offers, so they are
       // reachable without a mouse (and through the command palette)

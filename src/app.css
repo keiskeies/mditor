@@ -1381,7 +1381,11 @@
 .welcome__tip-ico { color: var(--accent); flex: none; margin-top: 1px; }
 .welcome__tip-ico .welcome__ico { width: 16px; height: 16px; }
 .welcome__tip-txt b { display: block; font-size: 11.5px; margin-bottom: 2px; }
-.welcome__tip-txt span { display: block; font-size: 10.5px; color: var(--fg-dim); line-height: 1.6; }
+/* R-02: the direct-child combinator is load-bearing. A descendant `span` here also
+   matched `.chord` and `.chord__key` (both are spans) at specificity (0,1,1) — one step
+   above `.chord`'s own `inline-flex` (0,1,0) — so the tip stacked `Ctrl`, `Shift`, `P`
+   on three lines instead of printing one row of key caps. */
+.welcome__tip-txt > span { display: block; font-size: 10.5px; color: var(--fg-dim); line-height: 1.6; }
 
 /* The 「开始」 card: what the sidebar shows with no folder (F-09), so it reuses the
    recent rows and the empty-state copy rather than inventing a third spelling. */

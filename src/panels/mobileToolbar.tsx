@@ -30,8 +30,17 @@ import { MOB_CSS_VARS, MOB_ICON_PX, tabSwitcherEnabled } from "./mobileLayout.js
 import { MobileTabSheet } from "./mobileTabSheet.js";
 import { usePopupMenu } from "./popupMenu.js";
 
-/** §6 「设置/导出/查找收进 ⋯」 — the desktop chrome these normally live in is hidden. */
-const OVERFLOW_CMDS = ["find.inDoc", "view.settings", "view.exportHtml"] as const;
+/**
+ * §6 「设置/导出/查找收进 ⋯」 — the desktop chrome these normally live in is hidden.
+ *
+ * 《01》 §5.5 names the full row set (设置、导出 HTML、查找、切换主题); 打印 joins them
+ * because the command exists and the only other entry is the preview toolbar's `⋯`,
+ * which a phone in 源码 mode does not have. Row count is capped by
+ * `tests/p1-popup-placement-contract.test.ts`: this menu is the one popup that can
+ * never overflow, and that claim is a measurement (`rows × 44 + 56 < 360`), so a sixth
+ * row has to re-argue it rather than silently extend it.
+ */
+const OVERFLOW_CMDS = ["view.settings", "view.exportHtml", "find.inDoc", "view.themeToggle", "view.printDoc"] as const;
 
 export function MobileToolbar() {
   const isMobile = useIsMobile();
