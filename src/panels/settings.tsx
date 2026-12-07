@@ -214,6 +214,16 @@ export const FIELDS: Field[] = [
     ],
     terms: "word count characters 字数 词数 统计 计数 状态栏",
   },
+  {
+    // §5.8「文件大小（可选）」: the statusbar's payload-size cell, in the 编辑器 group
+    // beside `countUnit` (both are views of the document, not chrome). Off by default —
+    // the cell only takes its width when the user asks for it.
+    kind: "bool",
+    key: "showFileSize",
+    group: "editor",
+    label: "settings.field.showFileSize",
+    terms: "file size bytes kb mb payload 文件大小 字节 状态栏 可选",
+  },
   // ---- 预览 ----
   { kind: "bool", key: "previewFollow", group: "preview", label: "settings.field.previewFollow", terms: "scroll sync 跟随 滚动" },
   { kind: "bool", key: "previewNarrow", group: "preview", label: "settings.field.previewNarrow", terms: "center column width 居中 排版 宽度" },

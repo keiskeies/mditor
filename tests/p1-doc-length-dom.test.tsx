@@ -45,7 +45,7 @@ beforeEach(() => {
   __resetSessionGate();
   useTabs.setState({ tabs: [], activeId: null, untitledCounter: 1 });
   useUi.setState({ sidebarOpen: true, sidebarTab: "files", quickPanel: null, toasts: [], menuOpen: null });
-  useEditorInfo.setState({ line: 1, col: 1, length: { chars: 0, words: 0, cjkDominant: false } });
+  useEditorInfo.setState({ line: 1, col: 1, length: { chars: 0, words: 0, cjkDominant: false, bytes: 0 } });
   useSettings.getState().reset();
   useSettings.setState({ loaded: true });
   useWorkspace.setState({ rootPath: null });
@@ -64,7 +64,7 @@ describe("F-12 statusbar: 中文显示字数", () => {
     // same store) and only then read the state back. Asserting here failed on a loaded
     // CI runner while passing locally, because it read the `beforeEach` reset values.
     await expectCell(`1,620 ${t("status.chars")}`);
-    expect(useEditorInfo.getState().length).toEqual({ chars: 1620, words: 0, cjkDominant: true });
+    expect(useEditorInfo.getState().length).toEqual({ chars: 1620, words: 0, cjkDominant: true, bytes: 5400 });
     expect(lengthCell().textContent).not.toContain(t("status.words"));
   });
 
@@ -110,6 +110,51 @@ describe("F-12 statusbar: 中文显示字数", () => {
       el.getAttribute("data-testid") ?? el.getAttribute("aria-label"),
     );
     expect(ids).toEqual(["status-cursor", "status-words", "status-lang", "modeswitch", "status-zoom"]);
+  });
+});
+
+describe("§5.8 状态栏文件大小格（opt-in，默认不占常驻宽度）", () => {
+  it("默认关：中文文档的状态栏没有文件大小格", async () => {
+    await openSeedDoc("zh.md", ZH_DOC);
+    await expectCell(`1,620 ${t("status.chars")}`);
+    expect(useSettings.getState().settings.showFileSize).toBe(false);
+    expect(screen.queryByTestId("status-filesize")).toBeNull();
+  });
+
+  it("打开后紧挨字数格显示 1024 底字节读数（ZH_DOC = 5400 字节 = 5.3 KB）", async () => {
+    await openSeedDoc("zh.md", ZH_DOC);
+    await expectCell(`1,620 ${t("status.chars")}`);
+    useSettings.getState().patch({ showFileSize: true });
+    const cell = await screen.findByTestId("status-filesize");
+    // 5400/1024 = 5.27…，一位小数控到 5.3；1024 底跟 MAX_READ_BYTES(32 MiB) 同源
+    expect(cell.textContent).toBe("5.3 KB");
+    expect(cell.getAttribute("aria-label")).toBe(`${t("status.fileSize")} 5.3 KB`);
+    // 它是二级格：紧跟字数格，而不是一级宽度
+    const ids = Array.from(screen.getByTestId("statusbar").querySelectorAll(".statusbar__right > *")).map((el) =>
+      el.getAttribute("data-testid") ?? el.getAttribute("aria-label"),
+    );
+    expect(ids).toEqual([
+      "status-cursor",
+      "status-words",
+      "status-filesize",
+      "status-lang",
+      "modeswitch",
+      "status-zoom",
+    ]);
+  });
+
+  it("设置面板里有这一行、默认关、改完即持久化", async () => {
+    setBridge(createWebBridge());
+    render(<App />);
+    await screen.findByTestId("app-shell");
+    await runCommand("view.settings");
+    const row = await screen.findByTestId("set-showFileSize");
+    expect(useSettings.getState().settings.showFileSize).toBe(false);
+    fireEvent.click(row.querySelector("input")!);
+    await waitFor(() => expect(useSettings.getState().settings.showFileSize).toBe(true));
+    await waitFor(() =>
+      expect(localStorage.getItem("mditor:settings.json")).toContain('"showFileSize": true'),
+    );
   });
 });
 

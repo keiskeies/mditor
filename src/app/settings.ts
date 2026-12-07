@@ -55,6 +55,14 @@ export interface Settings {
    * documents and 词数 otherwise; the other two pin it.
    */
   countUnit: CountUnit;
+  /**
+   * §5.8「文件大小（可选）」: the statusbar's payload-size cell. It shows the live UTF-8
+   * byte size of the current buffer, so it is a *view* of the document (the same family as
+   * `countUnit`), not chrome. §5.8 says 可选, so it is off by default — the statusbar's
+   * 一级/二级 cells already own the width, and a fifth right-side readout only earns its
+   * place for the user who turns it on.
+   */
+  showFileSize: boolean;
   keymapStyle: "sublime" | "default";
   /** M6 FR-search-05: in-doc find state remembered across opens */
   findMemory: FindMemory;
@@ -161,6 +169,9 @@ export const DEFAULT_SETTINGS: Settings = {
   // first launch follows the OS while this object stays a stable, testable default.
   language: PRODUCT_LANG,
   countUnit: "auto",
+  // §5.8「文件大小（可选）」: the payload-size cell is opt-in, so a fresh 恢复默认 / first
+  // launch hides it and the statusbar keeps its 一级/二级 cells at full width.
+  showFileSize: false,
   keymapStyle: "sublime",
   findMemory: { pattern: "", replace: "", flags: { ...DEFAULT_FLAGS } },
   searchMemory: { query: "", include: "", exclude: "", caseSensitive: false, wholeWord: false, regex: false },
@@ -185,6 +196,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     "previewFollow",
     "previewNarrow",
     "restoreSession",
+    "showFileSize",
     "focusMode",
     "typewriterMode",
     "renderMath",

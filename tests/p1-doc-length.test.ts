@@ -9,6 +9,7 @@
 import { describe, it, expect } from "vitest";
 import {
   EMPTY_DOC_LENGTH,
+  formatFileSize,
   groupThousands,
   measureDoc,
   primaryCount,
@@ -18,7 +19,7 @@ import {
 describe("F-12 measureDoc: 字数按字计、词数按词计", () => {
   it("连续中文逐字计数（旧正则给 1 的那个 bug）", () => {
     const len = measureDoc("这是一段中文，用来验证字数统计是否正确。");
-    expect(len).toEqual({ chars: 18, words: 0, cjkDominant: true });
+    expect(len).toEqual({ chars: 18, words: 0, cjkDominant: true, bytes: 60 });
   });
 
   it("拉丁文本按空格分词，一个汉字都不算", () => {
@@ -26,6 +27,7 @@ describe("F-12 measureDoc: 字数按字计、词数按词计", () => {
       chars: 0,
       words: 6,
       cjkDominant: false,
+      bytes: 28,
     });
   });
 
@@ -35,6 +37,7 @@ describe("F-12 measureDoc: 字数按字计、词数按词计", () => {
       chars: 2,
       words: 3,
       cjkDominant: false,
+      bytes: 24,
     });
   });
 
@@ -48,7 +51,7 @@ describe("F-12 measureDoc: 字数按字计、词数按词计", () => {
   });
 
   it("数字算词：一份满是数字的表格不该显示 0", () => {
-    expect(measureDoc("2024 2025 2026")).toEqual({ chars: 0, words: 3, cjkDominant: false });
+    expect(measureDoc("2024 2025 2026")).toEqual({ chars: 0, words: 3, cjkDominant: false, bytes: 14 });
   });
 
   it("假名与谚文按字计（排版单位就是字，没有词间空格可切）", () => {
@@ -57,8 +60,8 @@ describe("F-12 measureDoc: 字数按字计、词数按词计", () => {
   });
 
   it("辅助平面的汉字（扩展 B）计一个字，不会被拆成两个代理对", () => {
-    expect(measureDoc("𠀋")).toEqual({ chars: 1, words: 0, cjkDominant: true });
-    expect(measureDoc("𠀋𠀌𠮷")).toEqual({ chars: 3, words: 0, cjkDominant: true });
+    expect(measureDoc("𠀋")).toEqual({ chars: 1, words: 0, cjkDominant: true, bytes: 4 });
+    expect(measureDoc("𠀋𠀌𠮷")).toEqual({ chars: 3, words: 0, cjkDominant: true, bytes: 12 });
   });
 
   it("Markdown 语法与中英文标点都不计入任何一格", () => {
@@ -68,16 +71,20 @@ describe("F-12 measureDoc: 字数按字计、词数按词计", () => {
     // 词只有反引号里那个 code；反引号本身是分隔符不是词内字符
     expect(len.words).toBe(1);
     expect(len.cjkDominant).toBe(true);
+    // bytes 是整份缓冲区的 UTF-8 落盘大小：语法符号与标点都算进去（跟字数/词数的
+    // 口径无关 —— 「有多大」问的是文件，不是正文）。这里 9 个 3 字节汉字 + 24 个 1
+    // 字节 ASCII = 51 字节
+    expect(len.bytes).toBe(51);
   });
 
   it("空串与全空白返回同一个 EMPTY 对象，且判定不成立", () => {
     expect(measureDoc("")).toBe(EMPTY_DOC_LENGTH);
-    expect(measureDoc("   \n\t  ")).toEqual({ chars: 0, words: 0, cjkDominant: false });
+    expect(measureDoc("   \n\t  ")).toEqual({ chars: 0, words: 0, cjkDominant: false, bytes: 7 });
     expect(measureDoc("   ").cjkDominant).toBe(false);
   });
 
   it("EMPTY_DOC_LENGTH 是不可变的默认值本身，不是某次测量的产物", () => {
-    expect(EMPTY_DOC_LENGTH).toEqual({ chars: 0, words: 0, cjkDominant: false });
+    expect(EMPTY_DOC_LENGTH).toEqual({ chars: 0, words: 0, cjkDominant: false, bytes: 0 });
   });
 });
 
@@ -112,7 +119,7 @@ describe("F-12 primaryCount: 主口径按字幅判定", () => {
   it("两个计数都是 0 时说字数：「0 词」对空文档是一句废话", () => {
     expect(primaryCount(EMPTY_DOC_LENGTH, "auto")).toEqual({ value: 0, unitKey: "status.chars" });
     const punctuationOnly = measureDoc("---\n\n***\n");
-    expect(punctuationOnly).toEqual({ chars: 0, words: 0, cjkDominant: false });
+    expect(punctuationOnly).toEqual({ chars: 0, words: 0, cjkDominant: false, bytes: 9 });
     expect(primaryCount(punctuationOnly, "auto").unitKey).toBe("status.chars");
   });
 
@@ -160,7 +167,7 @@ describe("F-12 实现与口径必须逐码点等价", () => {
         inLatin = false;
       }
     }
-    return { chars, words, cjkDominant: chars > 0 && chars >= latin };
+    return { chars, words, cjkDominant: chars > 0 && chars >= latin, bytes: new TextEncoder().encode(text).length };
   }
 
   it("每个 Unicode 码点的答案都和规则一致（含辅助平面汉字）", () => {
@@ -224,6 +231,48 @@ describe("F-12 groupThousands: 《02》 画板 2 的「1,204 字」", () => {
     // 所以这里直接钉住 `1,204` —— 与《02》 画板 2 的写法一致。
     expect(groupThousands(1204)).toBe("1,204");
     expect(groupThousands(1204)).not.toBe((1204).toLocaleString("de-DE"));
+  });
+});
+
+describe("§5.8 formatFileSize: 状态栏「有多大」走 1024 底、B/KB/MB 符号", () => {
+  it("字节段：整数、不带单位小数", () => {
+    expect(formatFileSize(0)).toBe("0 B");
+    expect(formatFileSize(512)).toBe("512 B");
+    expect(formatFileSize(1023)).toBe("1023 B");
+  });
+
+  it("整 1024 幂写整数，非整写一位小数", () => {
+    expect(formatFileSize(1024)).toBe("1 KB"); // 1.0 → 整数
+    expect(formatFileSize(1536)).toBe("1.5 KB");
+    expect(formatFileSize(1048576)).toBe("1 MB");
+  });
+
+  it("把 app 自己的 32 MiB 上限读成设置里那个 32 MB（1024 底，与 MAX_READ_BYTES 同源）", () => {
+    // 33554432 = 32*1024*1024，是 src-tauri 里 MAX_READ_BYTES 的值。十进制 1000 底会
+    // 打成 33.6 MB，跟设置页对用户报的 32 MiB 对不上 —— 这条断言把两个数字钉死同口径。
+    expect(formatFileSize(33554432)).toBe("32 MB");
+  });
+
+  it("越界的输入（负数 / 非有限）不崩，落到 0 B", () => {
+    expect(formatFileSize(-5)).toBe("0 B");
+    expect(formatFileSize(NaN)).toBe("0 B");
+    expect(formatFileSize(Infinity)).toBe("0 B");
+  });
+});
+
+describe("F-12 bytes: 逐字节等价 TextEncoder（落盘口径不是第二套数）", () => {
+  it("混合 / 辅助平面 / 落单代理的输入，measureDoc().bytes 恒等于 TextEncoder", () => {
+    const samples = [
+      "这是一段中文，用来验证字数统计是否正确。",
+      "Hello world, this is a test.",
+      "𠀋𠀌𠮷 super",
+      "ab\ud800cd", // 落单代理半区：TextEncoder 替换成 U+FFFD（3 字节）
+      "# 标题\n\n- **粗体** 与 `code`",
+      "",
+    ];
+    for (const s of samples) {
+      expect(measureDoc(s).bytes, JSON.stringify(s)).toBe(new TextEncoder().encode(s).length);
+    }
   });
 });
 

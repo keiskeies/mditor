@@ -7,7 +7,7 @@ import { gotoHeadingItem } from "../app/goto.js";
 import { isMarkdownDoc } from "../fs/pathUtil.js";
 import { useConflict } from "../fs/conflict.js";
 import { statusCells, statusTier, useViewportWidth } from "../app/breakpoints";
-import { groupThousands, primaryCount, type DocLength } from "../app/docLength";
+import { groupThousands, primaryCount, formatFileSize, type DocLength } from "../app/docLength";
 import { formatClock, saveStateKey, saveStateOf } from "../app/saveState";
 import { BREADCRUMB_MAX_CRUMBS, crumbTitle, headingCrumb, trimCrumb, type HeadingCrumb } from "./breadcrumbModel.js";
 import { BrandMark } from "./BrandMark.js";
@@ -40,6 +40,7 @@ export function StatusBar() {
   const fontSize = useSettings((s) => s.settings.fontSize);
   const fileExtensions = useSettings((s) => s.settings.fileExtensions);
   const countUnit = useSettings((s) => s.settings.countUnit);
+  const showFileSize = useSettings((s) => s.settings.showFileSize);
   const width = useViewportWidth();
   if (!statusVisible) return null;
   const cells = statusCells(width);
@@ -70,6 +71,20 @@ export function StatusBar() {
         {hasDoc && cells.words && (
           <span className="statusbar__cell" data-testid="status-words" title={lengthTitle(length)}>
             {groupThousands(primary.value)} {t(primary.unitKey)}
+          </span>
+        )}
+        {/* §5.8「文件大小（可选）」: the live UTF-8 payload of the buffer, opt-in via
+            `showFileSize`. It is a tier-2 detail like the word count (`cells.words`), so it
+            drops with 字数/语言 under 900px rather than claiming the 一级 width. It reads
+            `length.bytes` (same measurement as the word count) — never a separate disk stat. */}
+        {hasDoc && showFileSize && cells.words && (
+          <span
+            className="statusbar__cell"
+            data-testid="status-filesize"
+            title={t("status.fileSize")}
+            aria-label={`${t("status.fileSize")} ${formatFileSize(length.bytes)}`}
+          >
+            {formatFileSize(length.bytes)}
           </span>
         )}
         {/* §4.2 right end, in contract order: 行列 / 字数 / 语言 / 模式 / 缩放.

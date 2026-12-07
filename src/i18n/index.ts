@@ -158,6 +158,7 @@ const zh: Dict = {
   "welcome.showSidebar": "显示侧栏",
   "status.words": "词",
   "status.chars": "字",
+  "status.fileSize": "文件大小",
   /* F-16 保存状态三态。用「未保存」而不是「有未保存的修改」：这一格宽 24px 高、
      要与面包屑抢同一段左端宽度，长句会把它挤掉（《01》§5.4 StatusBar 行）。 */
   "status.saved": "已保存",
@@ -336,6 +337,7 @@ const zh: Dict = {
   "settings.field.language": "界面语言",
   "settings.lang.zh": "简体中文",
   "settings.field.countUnit": "字数/词数口径",
+  "settings.field.showFileSize": "显示文件大小（状态栏）",
   "settings.count.auto": "自动判定",
   "settings.count.chars": "始终显示字数",
   "settings.count.words": "始终显示词数",
@@ -548,6 +550,7 @@ const en: Dict = {
   "welcome.showSidebar": "Show sidebar",
   "status.words": "words",
   "status.chars": "chars",
+  "status.fileSize": "File size",
   "status.saved": "Saved",
   "status.dirty": "Unsaved",
   "status.conflict": "Conflict",
@@ -723,6 +726,7 @@ const en: Dict = {
   "settings.lang.zh": "简体中文",
   "settings.lang.en": "English",
   "settings.field.countUnit": "Length counter",
+  "settings.field.showFileSize": "Show file size (status bar)",
   "settings.count.auto": "Detect language",
   "settings.count.chars": "Always characters",
   "settings.count.words": "Always words",

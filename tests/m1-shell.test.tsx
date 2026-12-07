@@ -276,7 +276,7 @@ describe("shell structure (FR-ui-03)", () => {
     // started a token and the doc read 「5 词」. Two counters now: 3 latin
     // words, 2 characters — and latin wins the dominant-script check.
     await waitFor(() =>
-      expect(useEditorInfo.getState().length).toEqual({ chars: 2, words: 3, cjkDominant: false }),
+      expect(useEditorInfo.getState().length).toEqual({ chars: 2, words: 3, cjkDominant: false, bytes: 24 }),
     );
     const st = screen.getByTestId("statusbar");
     await waitFor(() => expect(within(st).getByTestId("status-words").textContent).toBe("3 词"));

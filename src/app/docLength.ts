@@ -39,10 +39,16 @@ export interface DocLength {
   words: number;
   /** 中文为主 ⇒ 自动口径取字数。见文件头第 3 条。 */
   cjkDominant: boolean;
+  /**
+   * §5.8「文件大小（可选）」：缓冲区内容的 UTF-8 字节数，即落盘 payload 的大小。
+   * 与 chars/words 同源（同一次遍历算出），所以状态栏看到的「多大」永远和「多长」
+   * 来自同一份内容 —— 而不是另发一次磁盘 stat 读到的一份可能已经过期的快照。
+   */
+  bytes: number;
 }
 
 /** Exported so store resets and the empty-document case share one object. */
-export const EMPTY_DOC_LENGTH: DocLength = { chars: 0, words: 0, cjkDominant: false };
+export const EMPTY_DOC_LENGTH: DocLength = { chars: 0, words: 0, cjkDominant: false, bytes: 0 };
 
 /**
  * 分类结果按码元记忆。
@@ -74,7 +80,13 @@ function bmpKind(unit: number): number {
 }
 
 /**
- * 一次遍历拿到全部三个数：状态栏每敲一键都要重算，不能扫多遍。
+ * 一次遍历拿到全部四个数：状态栏每敲一键都要重算，不能扫多遍。
+ *
+ * `bytes` 也在这一遍里累计 —— 单独跑 `new TextEncoder().encode(text)` 会为每次击键
+ * 分配一份编码结果，正是本模块要避免的（见文件头）。累计的算法与 `TextEncoder` 逐字节
+ * 一致：BMP 码点 1/2/3 字节、代理对 4 字节、落单的代理半区按替换字符 U+FFFD 计 3 字节，
+ * 所以它算出的数恒等于 `TextEncoder().encode(text).length`（`tests/p1-doc-length` 用同一段
+ * 文本比对两条路径）。
  *
  * 用 `charCodeAt` 而不是 `for…of`：后者的迭代器协议在热路径上更贵，但两者的**语义必须完全
  * 一致** —— 代理对算一个码点，落单的代理半区算「非字母」（既不是字也不是词，并且断开词）。
@@ -84,10 +96,12 @@ export function measureDoc(text: string): DocLength {
   let chars = 0;
   let latinChars = 0;
   let words = 0;
+  let bytes = 0;
   let inLatin = false;
   for (let i = 0; i < text.length; i++) {
     const unit = text.charCodeAt(i);
     if (unit < 0xd800 || unit > 0xdfff) {
+      bytes += utf8Len(unit);
       const kind = bmpKind(unit);
       if (kind === IS_CJK) {
         chars += 1;
@@ -104,10 +118,12 @@ export function measureDoc(text: string): DocLength {
     const next = i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
     const isPair = unit < 0xdc00 && next >= 0xdc00 && next <= 0xdfff;
     if (!isPair) {
-      inLatin = false; // 落单的代理半区
+      bytes += 3; // 落单的代理半区：TextEncoder 会把它替换成 U+FFFD（3 字节）
+      inLatin = false;
       continue;
     }
     i += 1;
+    bytes += 4;
     const cp = 0x10000 + ((unit - 0xd800) << 10) + (next - 0xdc00);
     let kind = SUP_KIND.get(cp);
     if (kind === undefined) {
@@ -117,7 +133,15 @@ export function measureDoc(text: string): DocLength {
     if (kind === IS_CJK) chars += 1;
     inLatin = false;
   }
-  return { chars, words, cjkDominant: chars > 0 && chars >= latinChars };
+  return { chars, words, cjkDominant: chars > 0 && chars >= latinChars, bytes };
+}
+
+/**
+ * 一个 BMP 码点的 UTF-8 字节数：U+007F 以下 1 字节，U+07FF 以下 2 字节，其余 3 字节。
+ * 代理码点不从这里进来（走上面的 4 字节分支），所以 0xd800 以上一律按 3 字节。
+ */
+function utf8Len(unit: number): number {
+  return unit < 0x80 ? 1 : unit < 0x800 ? 2 : 3;
 }
 
 /** 状态栏那一个数与那一格的单位，由同一条规则决定（不会一个说字一个说词）。 */
@@ -139,4 +163,37 @@ export function primaryCount(
 export function groupThousands(n: number): string {
   const digits = String(Math.trunc(Math.abs(n)));
   return (n < 0 ? "-" : "") + digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+/**
+ * §5.8「文件大小（可选）」: a statusbar readout of `DocLength.bytes` in a compact,
+ * locale-independent form (`1.2 KB`, `32 MB`, `512 B`).
+ *
+ * Two deliberate choices:
+ *  - **1024 base, not 1000.** The app's own size cap is 32 MiB (`MAX_READ_BYTES`,
+ *    `src-tauri/src/commands/fs.rs`), so `33554432` bytes must read as `32 MB`, the
+ *    number the user already sees in 设置. A decimal-1000 formatter would print
+ *    `33.6 MB` and the two would disagree.
+ *  - **Literal `B`/`KB`/`MB`/`GB`/`TB` symbols, not i18n.** The statusbar's numbers are
+ *    asserted character-for-character in jsdom, and `toLocaleString`'s grouping is a
+ *    function of the host locale (the `groupThousands` note above). Unit symbols are the
+ *    one thing that is the same in every language, so they stay out of the dictionaries.
+ *
+ * Precision mirrors `groupThousands`'s compactness: bytes are whole; a scaled unit keeps
+ * one decimal only when it is not itself whole, so `1024` is `1 KB` (not `1.0 KB`) and
+ * `12345` is `12 KB`.
+ */
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
+  const UNITS = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < UNITS.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  if (unit === 0) return `${Math.round(bytes)} B`;
+  const rounded = Math.round(value * 10) / 10;
+  const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  return `${text} ${UNITS[unit]}`;
 }
