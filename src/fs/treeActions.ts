@@ -71,7 +71,7 @@ export async function removeSelected(path?: string): Promise<boolean> {
   if (!p) return false;
   const r = await removeEntry(p, isDirPath(p));
   if (!r.ok && r.error && r.error !== "cancelled")
-    useUi.getState().toast({ kind: "error", msg: t("error.io") + ": " + r.error });
+    useUi.getState().toast({ kind: "error", msg: t("toast.removeFailed", { msg: r.error }) });
   return r.ok;
 }
 

@@ -2,7 +2,7 @@
  * Doc/file orchestration: open/save/close flows shared by UI & commands.
  * Kept framework-free (only stores + bridge) so it is unit-testable (design doc §8.1 integration layer).
  */
-import { bridge, isBridgeError } from "../bridge/index.js";
+import { bridge } from "../bridge/index.js";
 import { getNavGate, mayDrainOpens } from "../bridge/navGate.js";
 import { useTabs, useUi, type TabMeta, nextTabId } from "../app/stores.js";
 import { basename } from "./pathUtil.js";
@@ -15,6 +15,7 @@ import { useMode } from "../app/stores.js";
 import { useConflict } from "./conflict.js";
 import { sessionSnapshot, writeSession } from "./session.js";
 import { askDirty } from "./dirtyGuard.js";
+import { describeFsError } from "./fsErrors.js";
 
 /**
  * F-09 (体验优化设计文档 §3.3): a recents row shows *when* it was opened (artboard 1
@@ -240,21 +241,7 @@ export async function openFile(
     tabs.setSavedMtime(tabId, r.mtimeMs);
     return { ok: true, doc, alreadyActive: false };
   } catch (e) {
-    const msg = isBridgeError(e) ? translateBridgeError(e.code) : String((e as Error).message);
-    return { ok: false, error: msg };
-  }
-}
-
-function translateBridgeError(code: string): string {
-  switch (code) {
-    case "TooLarge":
-      return t("error.tooLarge");
-    case "NotFound":
-      return t("error.notFound");
-    case "Permission":
-      return t("error.permission");
-    default:
-      return code;
+    return { ok: false, error: describeFsError(e) };
   }
 }
 
@@ -302,8 +289,7 @@ export async function saveTab(tabId: string, opts: { forceAs?: boolean } = {}): 
     await pushRecentFile(path);
     return { ok: true };
   } catch (e) {
-    const msg = isBridgeError(e) ? translateBridgeError(e.code) : String((e as Error).message);
-    return { ok: false, error: msg };
+    return { ok: false, error: describeFsError(e) };
   }
 }
 

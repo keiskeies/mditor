@@ -3,18 +3,24 @@
  * delete-to-trash / reveal / copy path). Framework-free: only stores + bridge,
  * so it is unit-testable against the web bridge (design doc §8.1).
  */
-import { bridge, isBridgeError } from "../bridge/index.js";
+import { bridge } from "../bridge/index.js";
 import { useTabs } from "../app/stores.js";
 import { useUi } from "../app/stores.js";
 import { useTree, parentOf } from "./tree.js";
 import { useQuick } from "./quickOpen.js";
 import { t } from "../i18n/index.js";
+import { describeFsError } from "./fsErrors.js";
 import { basename, dirname, joinPath } from "./pathUtil.js";
 import { editorSessions } from "../editor/sessions.js";
 
+/**
+ * A tree mutation's failure, in the user's language. The bridge code is a stable
+ * machine token; §5.8 forbids surfacing it raw, so it is translated the same way
+ * every fs entry point does (`describeFsError`), and a non-bridge fault keeps its
+ * own message.
+ */
 function fail(e: unknown): { ok: false; error: string } {
-  const msg = isBridgeError(e) ? e.code : String((e as Error).message ?? e);
-  return { ok: false, error: msg };
+  return { ok: false, error: describeFsError(e) };
 }
 
 /** FR-file-12: create an empty file inside `dir` (workspace-relative name given). */
