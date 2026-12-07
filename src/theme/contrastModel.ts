@@ -6,8 +6,12 @@
  * predictable from the token table alone. This module makes the token table itself the
  * thing under test so a palette change fails CI instead of shipping.
  *
- * Pure and dependency-free on purpose: `scripts/contrast-check.mjs` runs it in CI and
- * vitest asserts the thresholds, from the same source of truth.
+ * Pure and dependency-free on purpose: vitest asserts the thresholds from this single
+ * source of truth (`tests/p0-contrast.test.ts` for the token table, and
+ * `tests/p1-focus-paint.e2e.test.ts` re-uses `contrastOf` / `AA_LARGE` for the ring
+ * against its real backdrop). The header used to name `scripts/contrast-check.mjs` as a
+ * second CI runner; that file has never existed in any commit — the claim predated the
+ * script it described, which is the same defect class this repo keeps having to catch.
  */
 
 export interface Rgb {
