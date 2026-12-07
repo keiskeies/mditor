@@ -5,21 +5,28 @@
  * was the literal `"zh"`, so a first launch on an English machine opened a Chinese shell —
  * including the 设置 page that holds the only switch out, which that user could not read.
  *
- * The disease this pins is the *agreement* between two places that must say the same thing:
- * the language painted on the first frame (`main.tsx`, via `initLang`) and the language the
- * settings store settles on (`DEFAULT_SETTINGS.language`). They both read `FACTORY_LANG`, so
- * this test asserts the shared source rather than either one in isolation — which is what stops
- * a future edit to one side from quietly desynchronising the first frame from the settled one.
+ * The answer is a *function*, `factoryLang()` = `systemLanguage() ?? PRODUCT_LANG`, read live at
+ * every "no persisted value" site: `main.tsx` seeds it before the first frame, and the settings
+ * store settles on it when a read comes back empty (`load()` no/corrupt file, `reset()`, and
+ * `sanitizeSettings` on a file that predates the language key). The one static value — the
+ * shape of `DEFAULT_SETTINGS` itself — is `PRODUCT_LANG`, the gap-free product language.
  *
- * jsdom declares `en-US`, so `systemLanguage()` returns `"en"` here and `FACTORY_LANG` is
- * deterministic — the assertions below hold under the test host with no mocking.
+ * The disease this pins is the *agreement* between the first frame and the settled settings:
+ * both call the same `factoryLang()`, so this test asserts that shared source rather than
+ * either one in isolation — which is what stops a future edit to one side from quietly
+ * desynchronising the first frame from the settled one.
+ *
+ * Reading it live (not capturing a frozen module-scope `const`) is also what makes the test
+ * host deterministic: `tests/setup.ts` pins `navigator.language`, and a value captured at
+ * import time could have been read before that pin ran. The assertions below therefore hold
+ * under the pinned host with no per-test mocking.
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { SUPPORTED_LANGS, LOCALE_TAG, getLang, setLang } from "../src/i18n/index.js";
-import { systemLanguage, FACTORY_LANG, PRODUCT_LANG } from "../src/app/uiLang.js";
-import { DEFAULT_SETTINGS, sanitizeSettings } from "../src/app/settings.js";
+import { systemLanguage, factoryLang, PRODUCT_LANG } from "../src/app/uiLang.js";
+import { sanitizeSettings } from "../src/app/settings.js";
 import { buildHtmlDocument } from "../src/fs/exportHtmlModel.js";
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
@@ -44,30 +51,41 @@ describe("F-19: the answer is one of exactly two languages", () => {
     expect(ans === null || (SUPPORTED_LANGS as readonly string[]).includes(ans), `systemLanguage() -> ${ans}`).toBe(true);
   });
 
-  it("FACTORY_LANG is a real language: the system answer when there is one, the product fallback otherwise", () => {
-    expect((SUPPORTED_LANGS as readonly string[]).includes(FACTORY_LANG)).toBe(true);
+  it("factoryLang() is a real language: the system answer when there is one, the product fallback otherwise", () => {
+    const factory = factoryLang();
+    expect((SUPPORTED_LANGS as readonly string[]).includes(factory)).toBe(true);
     const ans = systemLanguage();
-    expect(FACTORY_LANG).toBe(ans ?? PRODUCT_LANG);
+    expect(factory).toBe(ans ?? PRODUCT_LANG);
   });
 });
 
 describe("F-19: the first frame and the settled settings agree", () => {
-  it("DEFAULT_SETTINGS.language IS the factory language, not a second copy of the answer", () => {
-    // If these two ever diverged, a first launch would paint one language and swap to another
-    // a frame later. They are the same value because they are the same constant.
-    expect(DEFAULT_SETTINGS.language).toBe(FACTORY_LANG);
+  it("an absent language key settles on the live factory language, not a second copy", () => {
+    // `load()` with no usable file and a persisted file that predates the key both resolve
+    // `factoryLang()` at call time, and `main.tsx` seeds the first frame with the same call —
+    // so the first frame and the settled one agree by construction. (The *static* shape of
+    // `DEFAULT_SETTINGS` is `PRODUCT_LANG`; the live answer is applied where a value is needed.)
+    expect(sanitizeSettings({}).language).toBe(factoryLang());
   });
 
-  it("main.tsx paints FACTORY_LANG before the first render", () => {
-    expect(mainTsx).toContain("initLang(FACTORY_LANG)");
+  it("a garbage read keeps the static product-language default, the gap-free one", () => {
+    // Not a "the user chose nothing" site but a "we got junk" guard, so it falls back to the
+    // language that can never be missing a key — the product language, `zh` by construction.
+    expect(sanitizeSettings(null).language).toBe(PRODUCT_LANG);
+    expect(sanitizeSettings("nope").language).toBe(PRODUCT_LANG);
+  });
+
+  it("main.tsx paints factoryLang() before the first render", () => {
+    expect(mainTsx).toContain("initLang(factoryLang())");
     // The seed must run before `installBridge`/render, not inside the first render: the file
     // applies the persisted language a frame later, so the first frame must already be settled.
-    expect(mainTsx.indexOf("initLang(FACTORY_LANG)")).toBeLessThan(mainTsx.indexOf("installBridge()"));
+    expect(mainTsx.indexOf("initLang(factoryLang())")).toBeLessThan(mainTsx.indexOf("installBridge()"));
   });
 
-  it("a persisted language only survives the loader if it is one of the two", () => {
+  it("a persisted language only survives the loader if it is one of the two; otherwise the OS decides", () => {
     for (const l of SUPPORTED_LANGS) expect(sanitizeSettings({ language: l }).language).toBe(l);
-    expect(sanitizeSettings({ language: "fr" }).language).toBe(DEFAULT_SETTINGS.language);
+    // a present but unusable key is not a user choice, so it follows the OS like an absent one
+    expect(sanitizeSettings({ language: "fr" }).language).toBe(factoryLang());
   });
 
   it("switching language is a live, user-visible switch (设置 → 立即生效)", () => {

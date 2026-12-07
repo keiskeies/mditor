@@ -48,10 +48,11 @@ function primarySubtag(tag: string): string {
  * declares something else — see the note in `tests/p2-ui-lang-contract.test.ts`.
  */
 export function systemLanguage(): Lang | null {
-  // Defensive for the same reason `themeMode.systemPreference` is: the answer is taken at
-  // module scope (`FACTORY_LANG`), so a host whose `navigator` getters throw would otherwise
-  // throw *during import* — before `main.tsx` reaches its try/catch — and the boot fallback
-  // would never run. §10: the window must never end up blank.
+  // Defensive for the same reason `themeMode.systemPreference` is: `factoryLang()` calls this
+  // at top level in `main.tsx` (before its try/catch), so a host whose `navigator` getters throw
+  // would otherwise throw *before* the boot fallback could run. §10: the window must never end
+  // up blank. (The settings-store call sites are inside their own try/catch and would survive,
+  // but the first-frame one cannot, so the guard is here.)
   try {
     const nav = typeof navigator === "undefined" ? undefined : navigator;
     if (!nav) return null;
@@ -81,16 +82,24 @@ export function systemLanguage(): Lang | null {
 export const PRODUCT_LANG: Lang = "zh";
 
 /**
- * The factory language: what a first launch shows, and what 恢复默认 goes back to.
+ * The factory language, read live: what a first launch shows, and what 恢复默认 goes back to.
  *
- * Asked once, at module scope, so that the two places that must agree cannot disagree —
- * `main.tsx` paints it before the first frame (see `initLang`), and `DEFAULT_SETTINGS.language`
- * uses it for every "no persisted value" path (`load()` with no file, the corrupt-file
- * fallback, a file that predates the key, `reset()`).
+ * A function, not a value, on purpose. The one place that must hold is the *rule*, and the
+ * rule is "the OS answer when the OS gives one, otherwise the product language" — so the OS is
+ * asked again at every "no persisted value" site (`main.tsx` seeds it before the first frame,
+ * `DEFAULT_SETTINGS.language` settles on it when a settings read comes back empty, `reset()`
+ * returns to it), and the two cannot drift because they both call the same thing.
  *
- * Deliberately *not* persisted by the boot path. A language the user never chose should stay
+ * Deliberately *not* persisted by the boot path. A language the user never chose stays
  * re-derivable: writing the OS answer to disk would freeze it, so a later system-language
  * change would be silently ignored — while a real choice (a 设置 change) still wins and still
  * persists, because that is the case where freezing is the point.
+ *
+ * Reading it live (rather than capturing one module-scope `const`) is also what makes the
+ * test-host locale deterministic: `tests/setup.ts` pins `navigator.language`, and a value
+ * captured at import time could have been read *before* that pin ran — a frozen `const`
+ * silently defeats it, a live call honours it.
  */
-export const FACTORY_LANG: Lang = systemLanguage() ?? PRODUCT_LANG;
+export function factoryLang(): Lang {
+  return systemLanguage() ?? PRODUCT_LANG;
+}

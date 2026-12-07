@@ -1,7 +1,7 @@
 import { debounce } from "../util/async.js";
 import type { CountUnit } from "./docLength.js";
 import { applyTheme, type ThemePref } from "./themeMode.js";
-import { FACTORY_LANG } from "./uiLang.js";
+import { factoryLang, PRODUCT_LANG } from "./uiLang.js";
 import type { Lang } from "../i18n/index.js";
 
 export type ViewMode = "source" | "split" | "live";
@@ -155,7 +155,11 @@ export const DEFAULT_SETTINGS: Settings = {
   maxTabs: DEFAULT_MAX_TABS,
   autoSave: "off",
   restoreSession: true,
-  language: FACTORY_LANG,
+  // F-19: the *static* factory value is the product language, the one that has no gap. The live
+  // "no persisted value" paths (`load()` with no/corrupt file, `reset()`, and `sanitizeSettings`
+  // on an object without a language key) resolve `factoryLang()` at call time instead, so a
+  // first launch follows the OS while this object stays a stable, testable default.
+  language: PRODUCT_LANG,
   countUnit: "auto",
   keymapStyle: "sublime",
   findMemory: { pattern: "", replace: "", flags: { ...DEFAULT_FLAGS } },
@@ -194,7 +198,11 @@ export function sanitizeSettings(raw: unknown): Settings {
   if (inRange(r.previewFontScale, 0.7, 1.6)) out.previewFontScale = r.previewFontScale as number;
   if (r.liveHideMarkers === "dim" || r.liveHideMarkers === "hide") out.liveHideMarkers = r.liveHideMarkers;
   if (r.autoSave === "off" || r.autoSave === "5s" || r.autoSave === "focusout") out.autoSave = r.autoSave;
+  // F-19: a persisted file that lacks a usable language key (an upgrade from before the key
+  // existed) follows the OS instead of freezing to the product language; a present, valid key
+  // is the user's real choice and wins.
   if (r.language === "zh" || r.language === "en") out.language = r.language;
+  else out.language = factoryLang();
   if (r.countUnit === "auto" || r.countUnit === "chars" || r.countUnit === "words") out.countUnit = r.countUnit;
   if (r.keymapStyle === "sublime" || r.keymapStyle === "default") out.keymapStyle = r.keymapStyle;
   if (typeof r.imagePasteDir === "string" && /^[\w.\- /\\]{0,100}$/.test(r.imagePasteDir))
@@ -274,7 +282,10 @@ export const useSettings = create<SettingsStore>()(
     settings: DEFAULT_SETTINGS,
     loaded: false,
     async load() {
-      let settings = DEFAULT_SETTINGS;
+      // The "no usable persisted value" result (no file, corrupt, bridge failure) follows the
+      // OS via `factoryLang()`, so a first launch on any machine lands in the host language.
+      // A valid file still owns every key the user set — `sanitizeSettings` applies on top.
+      let settings: Settings = { ...DEFAULT_SETTINGS, language: factoryLang() };
       const seq = ++loadSeq;
       try {
         const raw = await bridge().readAppData("settings.json");
@@ -311,11 +322,12 @@ export const useSettings = create<SettingsStore>()(
     reset() {
       patchedSinceLoad = {};
       loadSeq++; // a pending read must not resurrect the settings we just cleared
-      set({ settings: DEFAULT_SETTINGS });
-      setLang(DEFAULT_SETTINGS.language);
-      applyTheme(DEFAULT_SETTINGS.theme);
-      applyFontTokens(DEFAULT_SETTINGS);
-      persist(DEFAULT_SETTINGS);
+      const settings: Settings = { ...DEFAULT_SETTINGS, language: factoryLang() };
+      set({ settings });
+      setLang(settings.language);
+      applyTheme(settings.theme);
+      applyFontTokens(settings);
+      persist(settings);
     },
   })),
 );
