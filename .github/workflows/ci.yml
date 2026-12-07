@@ -1,8 +1,10 @@
 name: CI
 
 # Gates only: type check, lint, unit suite, Rust tests. Installers are built by
-# release.yml, and `npm run test:perf` lives in its own non-gating job because its
-# budgets are calibrated for an idle machine (see the note there).
+# release.yml, and the two machine-dependent suites (`test:perf`, `test:layout`)
+# live in their own non-gating jobs — the first measures latency against budgets
+# calibrated for an idle machine, the second glyph widths against the fonts a
+# machine happens to have. See the notes on each job.
 
 on:
   push:
@@ -114,3 +116,27 @@ jobs:
 
       - name: Performance budgets
         run: npm run test:perf
+
+  layout:
+    # Informational too, for the same reason as `perf` plus one more: this suite
+    # measures real glyph advance in a real engine, and the *magnitude* depends on
+    # which fonts the machine actually has. The verdict (does the monospace grid
+    # survive a reading font?) is stable, but a renderer difference should not be
+    # able to block a merge — it means "re-read the numbers on a local machine".
+    # Excluded from test:unit for the same reason: a suite that silently skips
+    # where no Chromium exists has no place in a green/red gate.
+    name: layout forensics (informational · not a gate)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: §5.2.3 reading-font layout probe
+        run: npm run test:layout
