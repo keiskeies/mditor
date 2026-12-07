@@ -15,24 +15,25 @@
  * to the shipped product — it is a verification harness, run out-of-band.
  *
  * What it proves, in one run:
- *   1. the baseline live lines are monospaced (the grid the caret rides);
- *   2. applying the §5.3.2 reading stack to those lines changes the advance of
- *      the glyphs (so the grid, if trusted, is now stale);
- *   3. CodeMirror's caret for a fixed document position does NOT follow that
- *      re-measure — i.e. text moves out from under the caret (the jump).
+ *   1. the baseline live lines are monospaced (the grid the caret rides) — three
+ *      10-character runs of *distinct* glyphs are pixel-identical;
+ *   2. applying the §5.3.2 reading stack makes those runs differ, i.e. the grid
+ *      the caret rides stops existing;
+ *   3. a table's source column, aligned to the pixel at baseline, scatters —
+ *      which breaks 「表格在直出中保持等宽对齐」, a *standing* §5.2.3 rule.
  *   It also reverses the override and checks the geometry snaps back, so the
  *   result is a real measurement and not a one-way perturbation.
  *
+ * CodeMirror's caret x is measured and reported, but is NOT part of the verdict;
+ * see the note above `verdict()` for why that reading measures the injection
+ * method rather than the feature.
+ *
  * Exit codes (the vitest wrapper keys off these):
  *   0  the harness ran and produced measurements (regardless of the verdict);
- *   2  this machine cannot run it (no Chromium, or no reachable dev server);
+ *   2  this machine cannot run it (no Chromium, or the app cannot be served);
  *   1  the harness ran but failed to reach a measurable state.
  */
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { reportCapability, openSession, evaluate } from "./browser-harness.mjs";
 
 /* ------------------------------ arg parsing ------------------------------ */
 
@@ -40,119 +41,13 @@ function arg(flag, fallback) {
   const i = process.argv.indexOf(flag);
   return i >= 0 && process.argv[i + 1] !== undefined ? process.argv[i + 1] : fallback;
 }
-// `localhost`, not `127.0.0.1`: vite's dev server listens on the dual-stack
-// loopback, and on Windows a literal-IPv4 fetch to it can be refused while the
-// hostname resolves fine.
-const URL_APP = arg("--url", "http://localhost:1420/");
-const CDP_PORT = Number(arg("--port", "0")) || 0; // 0 = ask Chrome for a free port
+// Opt-in only: with no `--url` the harness serves the app itself. Port 1420 is
+// `npm run dev:web`, and borrowing whatever that process has cached is how a probe
+// ends up certifying a stale bundle (see `ensureServer` in browser-harness.mjs).
+const URL_APP = arg("--url", null);
 const TIMEOUT_MS = Number(arg("--timeout", "45000"));
 
 const log = (...a) => console.error("[layout-probe]", ...a);
-
-/* ------------------------------ environment ------------------------------ */
-
-const CHROME_CANDIDATES = [
-  process.env.MDITOR_CHROME,
-  "C:/Program Files/Google/Chrome/Application/chrome.exe",
-  "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
-  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-  "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium-browser",
-  "/usr/bin/chromium",
-].filter(Boolean);
-
-function findChrome() {
-  for (const p of CHROME_CANDIDATES) if (existsSync(p)) return p;
-  return null;
-}
-
-async function reachable(url, timeoutMs = 1200) {
-  const ac = new AbortController();
-  const t = setTimeout(() => ac.abort(), timeoutMs);
-  try {
-    await fetch(url, { signal: ac.signal });
-    return true;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(t);
-  }
-}
-
-/**
- * Ensure the app is being served, and return the URL to drive plus a kill().
- * Reuses a dev server already on URL_APP; otherwise boots vite *in-process* on a
- * free loopback port (host 127.0.0.1 binds IPv4 so the fetch and Chrome agree).
- * In-process is deliberate: a `kill()` that closes the http server leaves no
- * orphan when this script exits, which spawning `npm run dev:web` cannot promise.
- */
-async function ensureServer() {
-  if (await reachable(URL_APP)) return { url: URL_APP, kill: async () => {}, external: true };
-  const { createServer } = await import("vite");
-  const configFile = fileURLToPath(new URL("../vite.config.ts", import.meta.url));
-  const server = await createServer({ configFile, logLevel: "silent", server: { host: "127.0.0.1", port: 0, strictPort: false, hmr: false } });
-  await server.listen();
-  const url = server.resolvedUrls?.local?.[0] ?? "http://127.0.0.1:1420/";
-  return { url, kill: () => server.close(), external: false };
-}
-
-/* ------------------------------ a tiny CDP client ----------------------------- */
-
-class Cdp {
-  constructor(ws) {
-    this.ws = ws;
-    this.next = 1;
-    this.pending = new Map();
-    this.handlers = new Set();
-    ws.addEventListener("message", (ev) => {
-      let msg;
-      try { msg = JSON.parse(ev.data); } catch { return; }
-      if (msg.id && this.pending.has(msg.id)) {
-        const { resolve, reject } = this.pending.get(msg.id);
-        this.pending.delete(msg.id);
-        if (msg.error) reject(new Error(`${msg.error.message} (${msg.error.code})`));
-        else resolve(msg.result);
-      } else if (msg.method) {
-        for (const h of this.handlers) h(msg);
-      }
-    });
-  }
-  static async connect(url) {
-    const ws = new WebSocket(url);
-    await new Promise((resolve, reject) => {
-      ws.addEventListener("open", resolve, { once: true });
-      ws.addEventListener("error", () => reject(new Error("cdp ws open failed")), { once: true });
-    });
-    return new Cdp(ws);
-  }
-  send(method, params = {}, sessionId) {
-    const id = this.next++;
-    const payload = { id, method, params };
-    if (sessionId) payload.sessionId = sessionId;
-    this.ws.send(JSON.stringify(payload));
-    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
-  }
-  on(fn) { this.handlers.add(fn); return () => this.handlers.delete(fn); }
-  close() { try { this.ws.close(); } catch { /* already closed */ } }
-}
-
-async function waitForJson(url, predicate, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  let last = null;
-  while (Date.now() < deadline) {
-    try {
-      const r = await fetch(url);
-      const j = await r.json();
-      if (predicate(j)) return j;
-      last = j;
-    } catch { /* not up yet */ }
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  throw new Error(`timed out waiting for ${url}; last=${JSON.stringify(last)}`);
-}
 
 /* ------------------------------ the measurement ----------------------------- */
 
@@ -427,97 +322,35 @@ function verdict({ baseline, experiment, restored, faces }) {
 // Capability report for the vitest wrapper: is the *apparatus* (a Chromium on
 // this box) present? Cheap and side-effect free — the wrapper skips the suite,
 // rather than failing it, when this returns a non-zero code.
-async function capability() {
-  const chrome = findChrome();
-  console.log(JSON.stringify({ chromium: !!chrome, chrome, webSocket: typeof WebSocket === "function" }));
-  return chrome && typeof WebSocket === "function" ? 0 : 2;
-}
 
 async function main() {
-  if (process.argv.includes("--check")) return capability();
+  if (process.argv.includes("--check")) return reportCapability();
 
-  const chrome = findChrome();
-  if (!chrome) {
-    log("no Chromium (Chrome/Edge) found — this item cannot be evidenced on this machine");
-    return 2;
-  }
-  let server;
+  let session;
   try {
-    server = await ensureServer();
+    session = await openSession({ url: URL_APP, timeoutMs: TIMEOUT_MS });
   } catch (e) {
-    log("could not start the web dev server:", e && e.message ? e.message : String(e));
-    return 2;
+    if (e && e.noApparatus) {
+      log(e.message, "— this item cannot be evidenced on this machine");
+      return 2;
+    }
+    log("error:", e && e.message ? e.message : String(e));
+    return 1;
   }
 
-  const profile = mkdtempSync(join(tmpdir(), "mditor-layout-"));
-  const cdpPort = CDP_PORT || 9400 + Math.floor(Math.random() * 400);
-  const child = spawn(
-    chrome,
-    [
-      "--headless=new",
-      "--disable-gpu",
-      "--no-sandbox",
-      // containers give /dev/shm a few dozen MB and Chrome crashes mid-layout
-      // without this; a shared-memory abort would otherwise read as "no verdict".
-      "--disable-dev-shm-usage",
-      "--no-first-run",
-      "--no-default-browser-check",
-      "--disable-extensions",
-      "--hide-scrollbars",
-      `--remote-debugging-port=${cdpPort}`,
-      `--user-data-dir=${profile}`,
-      "about:blank",
-    ],
-    { stdio: "ignore", detached: process.platform !== "win32", shell: false },
-  );
-
-  let cdp = null;
-  let sessionId = null;
   try {
-    const version = await waitForJson(`http://127.0.0.1:${cdpPort}/json/version`, (j) => j && j.webSocketDebuggerUrl, TIMEOUT_MS);
-    cdp = await Cdp.connect(version.webSocketDebuggerUrl);
-
-    const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
-    const attach = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
-    sessionId = attach.sessionId;
-
-    await cdp.send("Page.enable", {}, sessionId);
-    await cdp.send("Runtime.enable", {}, sessionId);
-    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-
-    const loaded = new Promise((resolve) => {
-      const off = cdp.on((msg) => {
-        if (msg.method === "Page.loadEventFired" && msg.sessionId === sessionId) { off(); resolve(); }
-      });
-      setTimeout(() => { off(); resolve(); }, TIMEOUT_MS);
-    });
-    await cdp.send("Page.navigate", { url: server.url }, sessionId);
-    await loaded;
-    await new Promise((r) => setTimeout(r, 500));
-
-    const expr = `(${measureInPage.toString()})(${JSON.stringify(PROBE_DOC)})`;
-    const res = await cdp.send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true }, sessionId);
-    if (res.exceptionDetails) {
-      log("page evaluate threw:", res.exceptionDetails.exception?.description || res.exceptionDetails.text);
-      return 1;
-    }
-    const measured = res.result.value;
+    const measured = await evaluate(session, measureInPage, PROBE_DOC);
     if (!measured || measured.error) {
       log("measurement failed:", JSON.stringify(measured));
       return 1;
     }
-
-    const out = { url: server.url, chrome, ok: true, ...verdict(measured) };
-    console.log(JSON.stringify(out, null, 2));
+    console.log(JSON.stringify({ url: session.url, chrome: session.chrome, ok: true, ...verdict(measured) }, null, 2));
     return 0;
   } catch (e) {
     log("error:", e && e.message ? e.message : String(e));
     return 1;
   } finally {
-    cdp?.close();
-    try { if (child.pid) process.kill(process.platform === "win32" ? child.pid : -child.pid); } catch { /* gone */ }
-    try { rmSync(profile, { recursive: true, force: true }); } catch { /* best effort */ }
-    try { await server.kill(); } catch { /* gone */ }
+    await session.dispose();
   }
 }
 
