@@ -89,9 +89,9 @@ const zh: Dict = {
   "find.caseTitle": "区分大小写",
   "find.wordTitle": "全词匹配",
   "find.regexTitle": "正则表达式",
-  "find.prevTitle": "上一个 (Shift+Enter)",
-  "find.nextTitle": "下一个 (Enter)",
-  "find.closeTitle": "关闭 (Esc)",
+  "find.prevTitle": "上一个（Shift+Enter）",
+  "find.nextTitle": "下一个（Enter）",
+  "find.closeTitle": "关闭（Esc）",
   "find.noMatches": "无匹配",
   "find.truncated": "结果已截断",
   "toast.replaced": "已替换 {n} 处",
@@ -886,4 +886,17 @@ export function t(key: string, vars?: Record<string, string | number>): string {
  */
 export function dictKeys(): { zh: string[]; en: string[] } {
   return { zh: Object.keys(zh), en: Object.keys(en) };
+}
+
+/**
+ * The values of both dictionaries, read-only.
+ *
+ * Exposed for the copy-quality guard the same way `dictKeys` backs the parity test:
+ * a check that re-parses the source text would have to re-derive the strings `t()`
+ * already serves, and would drift the moment a value is renamed or a quote reflowed.
+ * Reading the live dictionaries means the guard tests the very characters a user can see.
+ * The objects are the same ones `t` reads, so callers treat them as read-only.
+ */
+export function dictValues(): { zh: Record<string, string>; en: Record<string, string> } {
+  return { zh, en };
 }
