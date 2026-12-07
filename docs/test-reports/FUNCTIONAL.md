@@ -1023,3 +1023,26 @@ perf 本轮隔离实测：keystroke P50 5.02 / P95 8.80 / **max 27.77ms**（红�
    release 附件未登记 sha256；HKCU 四个孤立裸 ProgID 无处置决定；`src/main.tsx` 的 `?mobile=1` 调试开关去留未定；
    B70 未本地复现。
 
+## 22. 追加轮（v1.0.39）：《01》最后一条可落地切片收口（F-19 语言 / §5.8 错误 / §5.8 文件大小）
+
+### 22.1 本轮改了什么（`e3c18f5` + `54eb1fc` + `e3591ce`，3 个提交）
+
+三个切片同属《01》一条主线：读数必须由同一份内容算出、且对用户说人话。《01》§7 验收清单此前勾掉的三条机制本轮才真正落地：
+
+1. **F-19 首启语言**（`e3c18f5`）：`src/app/uiLang.ts` 的 `FACTORY_LANG` 常量改 `factoryLang()` 活读——首启读 `navigator.language` 归一化到 `zh`/`en`；`settings.ts` 的 `load()`/`reset()`/`sanitizeSettings` 对象路径在「无持久值」时调 `factoryLang()`，`DEFAULT_SETTINGS.language` 仍钉 `PRODUCT_LANG`（`m1-settings` 对 `sanitizeSettings(null)` 深等于该常量）；`main.tsx` 入口 `initLang(factoryLang())`。
+2. **§5.8 错误信息**（`54eb1fc`）：新增 `src/fs/fsErrors.ts` 的 `describeFsError`，把 Rust `AppError` 封闭 code 集（`NotFound/Permission/TooLarge/InvalidPath/Io` + `Cancelled`）逐条映射成 `error.*` 句，未知落 `error.fs`、非 bridge `Error` 透传；`tests/m9-fs-errors.test.ts` 用 `it.each(Object.entries(CODE_KEY))` 锁封闭集。
+3. **§5.8 状态栏文件大小（可选）**（`e3591ce`）：`DocLength.bytes` 折进 `measureDoc` 同一次热循环（UTF-8：BMP 1/2/3、代理对 4、落单半区 U+FFFD 3），不二次扫描；`formatFileSize` 走 1024 底（与 `MAX_READ_BYTES`=32 MiB 同源）+ 字面 `B/KB/MB/GB/TB`；`showFileSize` 默认关、二级格 `status-filesize`；`tests/p1-doc-length.test.ts` 把参考实现 `byRule` 扩到 `bytes: TextEncoder().encode(text).length`，`-dom` 新增 3 例。
+
+### 22.2 门禁（本轮末次实测，非引用上一轮）
+
+其余门禁：`tsc` 退出 0、`eslint src --max-warnings 0` 退出 0、单元测试 **133 files / 2,373 tests**、结构契约 11/11。
+
+性能（`test:perf` 单跑）：m5 4/4 + m4 13/13——keystroke P50 7.32 / P95 13.33 / max 45.09ms（红线 30ms）、full-dispatch P95 4.66ms、冷全量 4001 块 1099ms、FR-pv-05 改一词 47.3ms／预算 60ms、锚点重测 settled 255ms／4001 锚点／预算 900ms。口径：磁盘 135 个测试文件里 `m5-live-bench` + `m4-bench` 由 `test:perf` 单跑、`test:unit` 已 `--exclude`，故单测报 133。
+
+### 22.3 未收口（如实列出，不得视为已完成）
+
+本轮零 Rust、零 CI、零打包元数据改动，未跑 `cargo test`。遗留项：
+
+1. 《01》§7 四条「本机无法取证」维持未勾：跨平台真机（macOS/WKWebView、Ubuntu/WebKitGTK、Android/iOS/Harmony）、首启「15 秒内开始写作」的真人计时、视觉回归缺截图基线装置、Live 阅读排版实验需真实布局引擎（jsdom `getClientRects` 由 `tests/setup.ts` 固定为原点常量，换字体不会让任何东西在测试里移动）。
+2. 焦点环「看得见」在 jsdom 无法取证（`css: false`）；jsdom 不把 Enter/Space 合成 `click`、Tab 不移动焦点，真键盘验收仍缺。
+3. `perf` 300ms CI 预算处置未决；8 个 release 附件未登记 sha256；HKCU 四个孤立裸 ProgID 无处置；`src/main.tsx` 的 `?mobile=1` 调试开关去留未定；B70 未本地复现（均沿用前轮）。
