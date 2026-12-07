@@ -1046,3 +1046,30 @@ perf 本轮隔离实测：keystroke P50 5.02 / P95 8.80 / **max 27.77ms**（红�
 1. 《01》§7 四条「本机无法取证」维持未勾：跨平台真机（macOS/WKWebView、Ubuntu/WebKitGTK、Android/iOS/Harmony）、首启「15 秒内开始写作」的真人计时、视觉回归缺截图基线装置、Live 阅读排版实验需真实布局引擎（jsdom `getClientRects` 由 `tests/setup.ts` 固定为原点常量，换字体不会让任何东西在测试里移动）。
 2. 焦点环「看得见」在 jsdom 无法取证（`css: false`）；jsdom 不把 Enter/Space 合成 `click`、Tab 不移动焦点，真键盘验收仍缺。
 3. `perf` 300ms CI 预算处置未决；8 个 release 附件未登记 sha256；HKCU 四个孤立裸 ProgID 无处置；`src/main.tsx` 的 `?mobile=1` 调试开关去留未定；B70 未本地复现（均沿用前轮）。
+
+## 23. 追加轮（v1.0.40）：《01》「本机无法取证」的一条前提被实机量测证伪（§5.2.3 Live 阅读排版）
+
+### 23.1 本轮改了什么（`8a64f0a`，1 个提交）
+
+本轮不新增产品行为，只把《01》§7 一条**写错了前提**的「无法取证」换成可复跑的量测。原话（未收口项 4）：「**这项确认在 jsdom 里根本无法做出**……所以这不是「还没写测试」，而是缺一个真实布局环境」。前半句成立：`tests/setup.ts` 把 `getClientRects` 钉成原点常量，jsdom 里换字体不会让任何东西移动，在 jsdom 断言「不跳」是同义反复、永远绿。后半句不成立：本机装着 Chrome 与 Edge（探针报告 `C:/Program Files/Google/Chrome/Application/chrome.exe`），`--remote-debugging-port` + Node 的全局 `WebSocket`（本机 v24.14.0）即可走 CDP，**零新增依赖**。
+
+1. `scripts/layout-probe.mjs`（新增）：用 vite 的 `createServer` 在**同进程**里拉起被测应用（`kill()` 即 `server.close()`，不像 spawn `npm run dev:web` 会留孤儿），CDP 驱动真实页面进入直出模式，用 `execCommand("insertText")` 灌一条覆盖 §5.2.3 全部轴（三级标题 / 强调 / 行内码 / 表格 / 任务项 / 三段等长不同字符）的文档——走真实输入路径，CodeMirror 才会建真实度量。随后取三态：等宽基线 → 注入 §5.3.2 阅读栈 → 撤掉复原。`--check` 只报装置在否（有 Chromium + 有 `WebSocket`），供门禁决定 skip。
+2. `tests/p2-live-reading-layout.e2e.test.ts`（新增 7 例）：那把尺子的门禁。一次量测全体断言共用（每次拉起一个浏览器进程）；**装置在但拿不到读数 = 硬失败**，不再像初版那样 `if (unavailable) return`——那让一个因 `fileURLToPath` 未导入而空转的探针给出 6 个 117ms 的绿，正是本轮要消除的假绿。
+
+### 23.2 门禁（本轮末次实测，非引用上一轮）
+
+其余门禁：`tsc` 退出 0、`eslint src --max-warnings 0` 退出 0、单元测试 **133 files / 2,373 tests**、结构契约 11/11。
+
+排版取证（`test:layout` 单跑）7/7，其中量测本身 11.5s（真实浏览器）。实机读数：基线面 `Consolas, "JetBrains Mono", …` 且三段各 10 个**不同**字符宽度全等（`spread: 0`，§5.2.3 所说的栅格确实存在）；换 §5.3.2 阅读栈后 `spread: 21.13px`、同一字符集前进宽度 230.92 → 258px（+11.7%）、表格源列 `[340.97, 340.97, 340.97]` → `[343.08, 331.92, 332.73]`（`spread 11.16px`）；行高 21 → 21 未变（说明动的是横向栅格，不是行距扰动混了进来）；撤掉覆盖后 `restoredMatchesBaseline: true`（几何逐字节复原，说明量的是排版本身而非单向扰动）。判定 `preconditionMet: false`。
+
+性能（`test:perf` 单跑）：m5 4/4 + m4 13/13——keystroke P50 5.94 / P95 11.12 / max 29.69ms（红线 30ms）、full-dispatch P95 5.07ms、冷全量 4001 块 785ms、FR-pv-05 改一词 41.9ms／预算 60ms、锚点重测 settled 245ms／4001 锚点／预算 900ms。口径：磁盘 136 个测试文件里 `m5-live-bench` + `m4-bench` 由 `test:perf` 单跑、新增的 `p2-live-reading-layout.e2e` 由 `test:layout` 单跑，`test:unit` 均已 `--exclude`，故单测仍报 133。
+
+### 23.3 未收口（如实列出，不得视为已完成）
+
+本轮零 Rust、零打包元数据改动，未跑 `cargo test`；`package.json` 与 `ci.yml` 有改动（`test:layout` + 非阻断 `layout` 作业），CI 侧结论要等下次 push。遗留项：
+
+1. **判定刻意排除光标**。`caretDelta` 实测 0，但那是 CodeMirror 按 init 时缓存的度量摆出来的元素，而本量测越过 CM 直接换样式表——「光标没跟过去」里混着注入方式的成分，不足以代表真正按主题实现的版本；故只报上下文，判定只建立在两项与缓存无关的实机上。这一条**是方法学限制，不是「已确认光标不跳」**。
+2. **本机量到的具体字形是兜底 sans**。阅读栈宽度 258px 与一个必然不存在的字体族同宽，「栈里一款都没解析」与「雅黑解析了而它恰好也是默认 sans」在这种量法下不可区分，因此探针不报 per-family 解析布尔值，只报 `stackIsProportional`（258 ≠ 等宽基准 210）。对「比例宽度摧毁等宽栅格」的结论无影响，但不能据本机数据断言那三款阅读字体各自的渲染宽度。
+3. **不进 `test:unit` 是有意的**：同一句话在无浏览器的机器上 skip、在有浏览器的机器上做真量测，两种绿含义不同；且渲染数值随本机字体而异，换一台机器的渲染差异不该阻断合并。CI 里挂在非阻断 `layout` 作业（与 `perf` 同理）。
+4. **视觉回归仍未做**：探针只做排版量测（字形前进宽度、栏位 x），不产截图基线。《01》§6.5 那套 Playwright 断点矩阵（1440/1024/900/600/599/560/390）与 axe 扫描依旧缺装置。
+5. 前轮遗留不变：跨平台真机验收、首启 15 秒真人计时、焦点环「看得见」在 jsdom 无法取证、真键盘验收缺、`perf` 300ms CI 预算处置未决、8 个 release 附件未登记 sha256、HKCU 四个孤立裸 ProgID、`?mobile=1` 去留、B70 未本地复现。
