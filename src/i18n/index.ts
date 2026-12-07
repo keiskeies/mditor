@@ -1,5 +1,18 @@
-/** Minimal i18n (design doc FR-ui-04). zh default; en fallback. */
+/**
+ * Minimal i18n (design doc FR-ui-04). zh default; en fallback.
+ *
+ * The language lives here, not in `settings.ts`, because the shell has to be able to answer
+ * 「what language am I painting」 before a persisted setting has been read — see `getLang`.
+ */
 type Dict = Record<string, string>;
+
+/**
+ * The two UI languages 《01》§5.8 allows: 「`zh`/`en` 二选一」. Derived from the list so the
+ * answer exists once — `uiLang.ts` matches OS tags against the same array, and a third
+ * dictionary is one entry here rather than an edit in two files that can disagree.
+ */
+export const SUPPORTED_LANGS = ["zh", "en"] as const;
+export type Lang = (typeof SUPPORTED_LANGS)[number];
 
 const zh: Dict = {
   "menu.file": "文件",
@@ -779,7 +792,7 @@ const en: Dict = {
   "keymap.note.redoHistory": "Undo = Ctrl+Z / ⌘Z; redo is also Ctrl+⇧Z",
   "keymap.note.task": "Live when the caret is on a list line",
   "keymap.note.quote": "Pressed again on a quote line it clears; code block inserts a fenced block",
-  "keymap.note.headings": "Editor focus only; pressing the same level again = 转正文 (body text)",
+  "keymap.note.headings": "Editor focus only; pressing the same level again switches back to body text",
   "keymap.note.paragraph": "A no-op on a body line; see the font-zoom row for zoom reset",
   "keymap.note.headingShift": "Steps body↔H1↔…↔H6, out of range is a no-op; chords are written with the unshifted . / ,",
   "keymap.note.comment": "markdown has no line-comment syntax ⇒ generates per-line HTML comments",
@@ -804,15 +817,55 @@ const en: Dict = {
 export const uiLangListeners = new Set<(l: "zh" | "en") => void>();
 let lang: "zh" | "en" = "zh";
 
-export function setLang(l: "zh" | "en"): void {
+/**
+ * The BCP-47 tag for each UI language, in one place.
+ *
+ * Two surfaces need a tag rather than a `Lang`: `<html lang>` (WCAG SC 3.1.1/3.1.2 — the
+ * language of the page, which a screen reader uses to pick its voice) and
+ * `Intl.RelativeTimeFormat` (the 时间 column in 「最近打开」). Before this map existed the tag was
+ * spelled `"zh-CN"` at both places independently, so switching the UI to English left
+ * `<html lang="zh-CN">` in `index.html` — a page that announces Chinese and renders English,
+ * which is the exact mismatch SC 3.1.1 exists to prevent.
+ */
+export const LOCALE_TAG: Record<Lang, string> = { zh: "zh-CN", en: "en" };
+
+/**
+ * Say which language the document is in, on the document itself.
+ *
+ * Separate from `setLang` because the shell needs to write this attribute **before** a
+ * persisted setting has been read (see `initLang`); `setLang` is the user-visible switch and
+ * only notifies subscribers.
+ */
+export function setHtmlLang(l: Lang): void {
+  if (typeof document === "undefined") return;
+  document.documentElement.setAttribute("lang", LOCALE_TAG[l]);
+}
+
+/**
+ * Paint the language the shell starts in, before `load()` has read any file.
+ *
+ * `settings.ts` applies the persisted language when it finishes reading, but the first render
+ * happens before that read resolves — so without this call the first frame is whatever this
+ * module's initial value happens to be. That is fine for a returning user on a Chinese machine
+ * and wrong for an English one, which would see Chinese chrome for a frame and then swap.
+ * Resolving it here (synchronously, from the same answer the store will use) means the first
+ * frame and the settled frame agree.
+ */
+export function initLang(l: Lang): void {
   lang = l;
+  setHtmlLang(l);
+}
+
+export function setLang(l: Lang): void {
+  lang = l;
+  setHtmlLang(l);
   // FR-set-01 (B56): this listener set has existed since M1 but nothing ever
   // notified it, so switching 界面语言 only became visible on the next unrelated
   // re-render. Open surfaces repaint now.
   for (const fn of uiLangListeners) fn(l);
 }
 
-export function getLang(): "zh" | "en" {
+export function getLang(): Lang {
   return lang;
 }
 

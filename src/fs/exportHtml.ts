@@ -15,7 +15,7 @@ import { commands } from "../app/commands.js";
 import { useSettings } from "../app/settings.js";
 import { resolveTheme } from "../app/themeMode.js";
 import { useTabs, useUi } from "../app/stores.js";
-import { t } from "../i18n/index.js";
+import { t, getLang } from "../i18n/index.js";
 import { renderFullHtml } from "../preview/renderer.js";
 import { previewOptionsFor } from "../preview/options.js";
 import { editorSessions } from "../editor/sessions.js";
@@ -109,6 +109,9 @@ async function buildActiveExport(): Promise<{ html: string; missed: number; writ
     // F-16: 「跟随系统」 has no sheet of its own — the file is written for the machine
     // reading it now, so the preference resolves against this OS at export time.
     theme: resolveTheme(settings.theme),
+    // F-19: the exported page declares its own `<html lang>`, so it carries the language the
+    // user is actually working in, not a hardcoded product default.
+    lang: getLang(),
     images,
     generatedAt: new Date().toISOString(),
   });

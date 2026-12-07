@@ -6,10 +6,18 @@ import { App } from "./App";
 import { paintBootFailure } from "./app/bootFallback";
 import { RootErrorBoundary } from "./app/errorBoundary";
 import { BRAND_NAME } from "./app/brand";
+import { FACTORY_LANG } from "./app/uiLang";
+import { initLang } from "./i18n/index";
 import "./theme/tokens.css";
 import "./theme/dark.css";
 import "./theme/light.css";
 import "./app.css";
+
+// Seeded before the first render, not inside it: `load()` applies the persisted language once
+// the settings file has been read, which is a frame later, so a first launch on an English
+// machine would otherwise paint Chinese chrome and swap. `FACTORY_LANG` is the value
+// `DEFAULT_SETTINGS.language` uses, so the first frame and the settled one agree.
+initLang(FACTORY_LANG);
 
 // The window must never end up blank (§10). Anything thrown while wiring the
 // bridge or mounting the tree is surfaced in the root element instead — with

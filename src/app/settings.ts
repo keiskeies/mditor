@@ -1,6 +1,8 @@
 import { debounce } from "../util/async.js";
 import type { CountUnit } from "./docLength.js";
 import { applyTheme, type ThemePref } from "./themeMode.js";
+import { FACTORY_LANG } from "./uiLang.js";
+import type { Lang } from "../i18n/index.js";
 
 export type ViewMode = "source" | "split" | "live";
 /**
@@ -9,7 +11,8 @@ export type ViewMode = "source" | "split" | "live";
  */
 export type ThemeId = ThemePref;
 export type AutoSave = "off" | "5s" | "focusout";
-export type Lang = "zh" | "en";
+/** Re-exported for existing import sites; the union itself lives next to the dictionaries. */
+export type { Lang } from "../i18n/index.js";
 
 export interface Settings {
   v: 1;
@@ -152,7 +155,7 @@ export const DEFAULT_SETTINGS: Settings = {
   maxTabs: DEFAULT_MAX_TABS,
   autoSave: "off",
   restoreSession: true,
-  language: "zh",
+  language: FACTORY_LANG,
   countUnit: "auto",
   keymapStyle: "sublime",
   findMemory: { pattern: "", replace: "", flags: { ...DEFAULT_FLAGS } },

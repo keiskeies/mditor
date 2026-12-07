@@ -20,6 +20,8 @@ import {
   READING_MEASURE_EM,
 } from "../preview/readingLayout.js";
 import { resolveLocalImage } from "../preview/images.js";
+import { LOCALE_TAG, type Lang } from "../i18n/index.js";
+import { PRODUCT_LANG } from "../app/uiLang.js";
 
 /** what an exported page needs from the app to stand alone */
 export interface ExportInput {
@@ -35,6 +37,13 @@ export interface ExportInput {
   images?: ReadonlyMap<string, { mime: string; base64: string }>;
   /** ISO timestamp for the footer; omitted ⇒ no footer (deterministic tests) */
   generatedAt?: string;
+  /**
+   * Which language the exported page declares on `<html lang>`. A standalone file has no
+   * screen-reader context to fall back on, so the tag is not optional in effect — it just has
+   * a default: the product language, the one every string was authored in. Passing the UI
+   * language keeps the export's `<html lang>` in step with the app (《01》 §5.8).
+   */
+  lang?: Lang;
 }
 
 /**
@@ -230,11 +239,12 @@ footer{margin-top:4em;padding-top:1em;border-top:1px solid ${border};color:${mut
  */
 export function buildHtmlDocument(inp: ExportInput): string {
   const theme = inp.theme ?? "light";
+  const langTag = LOCALE_TAG[inp.lang ?? PRODUCT_LANG];
   const css = inp.css && inp.css.trim() ? `${builtinCss(theme)}\n${inp.css}` : builtinCss(theme);
   const inlined = inp.images && inp.images.size ? inlineImages(inp.bodyHtml, inp.images) : { html: inp.bodyHtml, inlined: 0, missed: 0 };
   const footer = inp.generatedAt ? `<footer>${escapeHtml(inp.generatedAt)}</footer>` : "";
   return `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="${langTag}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
