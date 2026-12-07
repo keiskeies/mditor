@@ -104,19 +104,29 @@ describe("§5.7 SC 2.4.7 — the focus ring is declared once", () => {
 
   it("moves the ring inward only on the enumerated flush surfaces", () => {
     // Each of these is drawn against an edge it cannot escape: the 24px status bar
-    // (`--status-h`, last row of an overflow:hidden root), the tab strip
-    // (`overflow-y: hidden` with the tabs stretched to `--tab-h`), the menubar strip
-    // (mirror image: `--menu-h` and the **first** row of that same overflow:hidden root,
-    // so the ring is cut by the top window edge), the popup rows (100% wide inside a
-    // 1px-bordered panel, where the protruding ring lands on the border and shadow), the
-    // sidebar scroller that fills the panel, the editor frame, and the mobile sheet/menu
-    // rows that sit flush inside a fixed-height row. Adding to this list means naming
-    // that edge — which is the whole point: "it looked better inset" is not an edge.
+    // (`--status-h`, last row of an overflow:hidden root), the mode segments inside that
+    // bar (a second `overflow: hidden` group, one level deeper), the tab strip
+    // (`overflow-y: hidden` with the tabs stretched to `--tab-h`) and the two controls
+    // that share that row, the menubar strip (mirror image: `--menu-h` and the **first**
+    // row of that same overflow:hidden root, so the ring is cut by the top window edge),
+    // the sidebar's first column at x = 0, the popup rows (100% wide inside a 1px-bordered
+    // panel, where the protruding ring lands on the border and shadow), the sidebar
+    // scroller that fills the panel, the editor frame, and the mobile sheet/menu rows that
+    // sit flush inside a fixed-height row. Adding to this list means naming that edge —
+    // which is the whole point: "it looked better inset" is not an edge. The four added
+    // on 2026-12-07 are not eyeball calls: each was measured with
+    // `scripts/focus-paint-probe.mjs` losing part of its ring (`mode-*` 1–2 of 6 sample
+    // points, `tab-new` 2/6, `sidebar-toggle` 4/6, `sidebar-tab-files` 4/6) before the
+    // offset, and 6/6 after.
     const allowed = [
       ".sidebar__tree:focus-visible",
+      ".sidebar__tab:focus-visible",
       ".breadcrumb__crumb:focus-visible",
       ".statusbar__cell--btn:focus-visible",
+      ".modeswitch__btn:focus-visible",
       ".tab:focus-visible",
+      ".tabbar__new:focus-visible",
+      ".tabbar__hamburger:focus-visible",
       ".menubar__item:focus-visible",
       ".menu__row:focus-visible",
       ".cm-editor:has(.cm-content:focus-visible)",
@@ -125,6 +135,7 @@ describe("§5.7 SC 2.4.7 — the focus ring is declared once", () => {
       ".mob-sheet__rowx:focus-visible",
       ".mob-menu__item:focus-visible",
     ];
+
     const inset = declarations(APP_CSS, /^outline-offset$/).filter((d) => d.value === "-2px");
     const unexpected = inset.filter((d) => !allowed.includes(d.selector));
     expect(unexpected, "new inset ring without a named edge:\n  " + unexpected.map((d) => `${d.selector} (:${d.line})`).join("\n  ")).toEqual([]);
@@ -153,6 +164,21 @@ describe("§5.7 SC 2.4.7 — the focus ring is declared once", () => {
       // The real checkbox is transparent under the track, so the ring has to be painted
       // on the visible element instead of the focused one.
       ".settings__check:focus-visible + .settings__toggle",
+    ]);
+  });
+
+  it("keeps the ring's colour global except where it is drawn on the accent fill", () => {
+    // `outline` is governed above; this is the one place the *colour* is allowed to
+    // differ, and it has to be checked or "the ring is declared once" quietly stops
+    // meaning the colour too. The selected mode segment is filled with `--accent`, which
+    // is also the ring colour, so the global ring there is 1.0:1 — present, invisible
+    // (SC 1.4.11). It re-inks to `--fg-on-accent`, the token §5.3 defines for marks drawn
+    // on the accent fill: 7.82:1 dark, 5.19:1 light. Nothing else in app.css may set
+    // `outline-color`, because every other accent-adjacent surface (active tab, open
+    // menubar item) is `--bg-editor` / `--bg-active`, not the accent fill.
+    const colored = declarations(APP_CSS, /^outline-color$/);
+    expect(colored.map((d) => `${d.selector}: ${d.value}`)).toEqual([
+      ".modeswitch__btn--on:focus-visible: var(--fg-on-accent)",
     ]);
   });
 

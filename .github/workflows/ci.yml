@@ -1,10 +1,11 @@
 name: CI
 
 # Gates only: type check, lint, unit suite, Rust tests. Installers are built by
-# release.yml, and the two machine-dependent suites (`test:perf`, `test:layout`)
-# live in their own non-gating jobs — the first measures latency against budgets
-# calibrated for an idle machine, the second glyph widths against the fonts a
-# machine happens to have. See the notes on each job.
+# release.yml, and the three machine-dependent suites (`test:perf`, `test:layout`,
+# `test:focus`) live in their own non-gating jobs. Each one reads the machine:
+# latency against budgets calibrated for an idle box, glyph widths against the
+# fonts a box happens to have, and painted focus rings against a real rendering
+# engine. See the notes on each job.
 
 on:
   push:
@@ -140,3 +141,37 @@ jobs:
 
       - name: §5.2.3 reading-font layout probe
         run: npm run test:layout
+
+  focus:
+    # Informational for the same reason as `layout`, and this one earns it twice
+    # over. It drives a real Chromium through CDP to check that a focus ring is
+    # *painted* (visible, unclipped, >= 3:1 against its backdrop) — a verdict about
+    # rendering, so a renderer difference reads as "re-run locally", not "revert".
+    # And the apparatus is capability-gated rather than assumed: `--check` reports
+    # whether this box has a Chromium and whether Node exposes `WebSocket`, and the
+    # suite skips when it does not. That asymmetry is the whole design — where the
+    # apparatus exists, a run that yields no reading *fails* instead of skipping,
+    # because an idling probe issuing a green certificate is exactly the defect this
+    # suite was written to remove. Hosted runners ship Chrome, so this job normally
+    # measures; the `continue-on-error` covers the renderer-difference case, not a
+    # missing browser.
+    #
+    # The probe serves the app itself (in-process vite, ephemeral port) instead of
+    # borrowing `localhost:1420` — see `ensureServer` in scripts/browser-harness.mjs.
+    # A measurement must not silently inherit whatever dev server a machine happens
+    # to be running; that shortcut produced one false green already.
+    name: focus-ring paint forensics (informational · not a gate)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: §5.7 SC 2.4.7 focus-paint probe
+        run: npm run test:focus

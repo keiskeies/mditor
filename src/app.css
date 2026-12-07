@@ -245,6 +245,18 @@
   font-size: 17px;
 }
 .tabbar__new:hover { background: var(--bg-hover); color: var(--fg); }
+/* §5.7 SC 2.4.7 for the two controls that share the strip's row but are not `.tab`.
+ * `.tab` already took the inset ring; these two sit in the same 35px band and are flush
+ * with an edge the same way `.menubar__item` is at the other end of the window —
+ * `.tabbar__new` inside the `overflow-y: hidden` scroller, `.tabbar__hamburger` as the
+ * **first** row of the `overflow: hidden` root, so its top edge is the window's.
+ * Measured at 1280×900 before this rule: `tab-new` kept 2 of 6 ring sample points
+ * (clipper `div.tabbar__strip`), `sidebar-toggle` 4 of 6 (clipper `body`, cut at x = 0
+ * by the root's 2px overhang). Leaving one row half-clipped while its neighbours inset
+ * is the drift §2.4.7 exists to prevent.
+ */
+.tabbar__new:focus-visible { outline-offset: -2px; }
+.tabbar__hamburger:focus-visible { outline-offset: -2px; }
 
 /* ---------------- sidebar ---------------- */
 .sidebar {
@@ -274,6 +286,16 @@
   gap: 5px;
 }
 .sidebar__tab--active { color: var(--fg); border-bottom-color: var(--accent); }
+/* §5.7 SC 2.4.7. The first of the three page tabs begins at x = 0 — `.sidebar` is
+ * `flex-shrink: 0` against a `body { overflow: hidden }` root, so the left column is
+ * flush with the window and the ring's left half had nowhere to go. Measured at
+ * 1280×900 before this rule: the first tab kept 4 of 6 sample points, the second and
+ * third 6 of 6. The fix is the one already applied to the scroller directly below
+ * (`.sidebar__tree`, same panel, same edge). The other two tabs take it too: three
+ * page tabs of one control are one surface, and a ring that changes shape between
+ * neighbours reads as a different state, not a different geometry.
+ */
+.sidebar__tab:focus-visible { outline-offset: -2px; }
 .sidebar__body { flex: 1; overflow: auto; min-height: 0; }
 .sidebar__hint,
 .sidebar__placeholder { color: var(--fg-dim); padding: 10px; font-size: 12px; }
@@ -811,6 +833,27 @@
 }
 .modeswitch__btn:hover { background: var(--bg-hover); }
 .modeswitch__btn--on { background: var(--accent); color: var(--fg-on-accent); }
+/* §5.7 SC 2.4.7 — same bar and same reason as `.statusbar__cell--btn` above, one level
+ * deeper. The group is `overflow: hidden` to clip its 4px pill and the segments are
+ * `height: 100%` of a `--status-h: 24px` bar, so a protruding ring is cut by *two*
+ * edges: the group box first, then the window. Measured at 1280×900 before this rule
+ * (`scripts/focus-paint-probe.mjs`, six sample points on the ring path): the outer
+ * segments kept 1 point of 6, the middle 2; the whole top edge and both upper corners
+ * were gone. Inset keeps 6 of 6 and needs no padding — the 24px box is already the
+ * §5.1.3 target and the 11px label is centred in it.
+ */
+.modeswitch__btn:focus-visible { outline-offset: -2px; }
+/* §5.7 SC 1.4.11 for the *selected* segment. The inset ring above puts the ring on the
+ * segment's own fill, and the selected segment is filled with `--accent` — the same
+ * colour as the global ring — so the focus indicator would be drawn accent-on-accent at
+ * 1.0:1, a ring that exists and is seen by nobody. `--fg-on-accent` is the token §5.3
+ * already defines for marks drawn on the accent fill (「蓝色填充上的文字」, its stated job);
+ * the ring is the same case, so it reuses that value instead of inventing a near-duplicate
+ * token. Measured on the fill: 7.82:1 dark, 5.19:1 light — both past SC 1.4.11's 3:1 for a
+ * focus indicator and past 4.5:1. This is the only accent-on-accent ring in the app: the
+ * active tab and open menubar item use `--bg-editor` / `--bg-active`, not the accent fill.
+ */
+.modeswitch__btn--on:focus-visible { outline-color: var(--fg-on-accent); }
 
 /* ---------------- M6 find bar (§5.3) ----------------
  * floating top-right inside the editor pane (.editor-area__pane): row 34px, replace row
