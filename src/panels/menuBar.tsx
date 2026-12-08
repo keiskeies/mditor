@@ -33,6 +33,10 @@ export const MENUS: Menu[] = [
       { command: "file.new", accel: "Mod+N" },
       { command: "file.open", accel: "Mod+O" },
       { command: "file.openFolder", accel: "Mod+Shift+O" },
+      // 《03》 R-08 · FR-file-10 「最近文件夹菜单」. The menu is a flat structure, so the
+      // history is not a submenu — this row opens the 最近文件夹 picker, which names each
+      // folder before anything is switched. No accel (裁决 41).
+      { command: "file.openRecentFolder" },
       { sep: true },
       { command: "file.newFolder" },
       { command: "file.rename" },
@@ -44,6 +48,9 @@ export const MENUS: Menu[] = [
       { command: "file.save", accel: "Mod+S" },
       { command: "file.saveAs", accel: "Mod+Shift+S" },
       { command: "file.saveAll", accel: "Mod+Alt+S" },
+      // 《03》 R-15: 「重新载入」 existed only as the conflict banner's answer. No
+      // accel — 裁决 41 freezes 附录 A.
+      { command: "file.reloadFromDisk" },
       { sep: true },
       // 《01》 F-18: the export/print commands existed but were only reachable from the
       // preview toolbar's `⋯`, which does not exist in the default 源码 mode. No accel —
@@ -57,6 +64,10 @@ export const MENUS: Menu[] = [
       { command: "tab.closeOthers" },
       { command: "tab.closeToRight" },
       { command: "tab.closeAll" },
+      // 《03》 R-06: the undo for a mis-close, next to the rows that close tabs.
+      // The chord is documented in 附录 A as of v1.0.42, so unlike the R-03 rows
+      // above it does print an accel (裁决 41 only freezes what was there before).
+      { command: "tab.reopen", accel: "Mod+Shift+T" },
       { sep: true },
       { command: "window.close", accel: "Mod+Shift+W" },
     ],
@@ -95,6 +106,9 @@ export const MENUS: Menu[] = [
       // printed here is a real keymap chord. The precedent for an accel-less item
       // is `view.toggleMinimap` below.
       { command: "edit.trimTrailingWhitespace" },
+      // 《03》 R-07: the paste path already existed; this is the same flow for anyone who
+      // would rather pick the file. No accel (裁决 41).
+      { command: "edit.insertImage" },
     ],
   },
   {
@@ -104,6 +118,11 @@ export const MENUS: Menu[] = [
       { command: "find.inDoc", accel: "Mod+F" },
       { command: "find.replace", accel: "Mod+H" },
       { command: "find.inFiles", accel: "Mod+Shift+F" },
+      // 《03》 R-05: 「全局替换」 sits under its own scope, not next to
+      // `find.replaceAll`. Accel-less — appendix A freezes the chord table and
+      // assigns none (裁决 41). The row arms the panel's confirmation; it never
+      // writes on its own.
+      { command: "search.replaceAll" },
       { sep: true },
       { command: "find.next", accel: "F3" },
       { command: "find.prev", accel: "Shift+F3" },
@@ -127,6 +146,10 @@ export const MENUS: Menu[] = [
       // not assign one to it, and inventing one would break the keymap contract.
       // It stays directly after 自动换行 — the two are the「正文怎么排」pair.
       { command: "view.toggleMinimap" },
+      // 《03》 R-15: same treatment as 缩略图 — a live setting whose command was
+      // missing, so only the preview toolbar and Settings could reach it. Accel-less
+      // for the same reason (裁决 41).
+      { command: "view.togglePreviewFollow" },
       // F-17: 专注模式 takes the F11 chord 《00》 FR-ui-05 itself names. 打字机模式
       // gets none — appendix A freezes the chord table and assigns none to it
       // (裁决 41, same precedent as `view.toggleMinimap` above).

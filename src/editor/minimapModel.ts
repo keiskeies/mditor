@@ -73,6 +73,10 @@ const BLOCK_KIND: Record<BlockType, InkKind> = {
   hr: "rule",
   math: "math",
   fndef: "text",
+  // R-04: metadata is document text, not a rule — "text" matches how fndef (the
+  // other non-prose text block) inks, and avoids a top-of-doc "rule" stripe that
+  // would suggest an actual <hr> in the document.
+  frontmatter: "text",
   blank: "blank",
 };
 

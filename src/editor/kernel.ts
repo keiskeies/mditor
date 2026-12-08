@@ -24,6 +24,7 @@ import {
   defaultHighlightStyle,
   indentOnInput,
   bracketMatching,
+  codeFolding,
   foldGutter,
   foldKeymap,
 } from "@codemirror/language";
@@ -129,10 +130,31 @@ export function createState(opts: KernelOptions): EditorState {
       findExtensions(),
       // markdown language (fenced code gets its own sub-languages)
       markdown({ base: markdownLanguage, codeLanguages: languages, addKeymap: true }),
+      // R-09: the fold STATE lives outside the gutter compartment, permanently.
+      // `foldKeymap` below is unconditional, so with 行号 off Ctrl+Shift+[ / ]
+      // used to reach code that reads the fold StateField — but the field was
+      // only installed via `foldGutter()`, i.e. only when line numbers were on.
+      // The keymap then threw on `state.field(foldState)` (no default) and the
+      // command silently failed: a state the UI cannot explain, against 01 §5.7
+      // 「状态可解释」. Hoisting `codeFolding()` here decouples the two: the
+      // fold state always exists; the gutter that *displays* it stays optional.
+      // Safe against duplication: every `codeFolding()` call returns the same
+      // module-singleton field, and @codemirror/state's extension flattener
+      // de-duplicates by object identity, so `foldGutter()` inside the
+      // compartment below (which re-adds it) never clashes, and the field slot
+      // survives `guttersCompartment.reconfigure` — fold regions survive a
+      // line-number toggle instead of silently resetting.
+      codeFolding(),
       // mode + style compartments
       modeCompartment.of(modeExtensions(opts.mode, opts.live)),
       wrapCompartment.of(opts.wordWrap ? [EditorView.lineWrapping] : []),
-      guttersCompartment.of(opts.lineNumbers ? [lineNumbers(), foldGutter()] : []),
+      // R-09: `foldGutter()` unconditionally present so the gutter always
+      // matches the unconditionally-installed `foldKeymap` — a fold the user
+      // can trigger from the keyboard is a fold the user can see and undo.
+      guttersCompartment.of([
+        ...(opts.lineNumbers ? [lineNumbers()] : []),
+        foldGutter(),
+      ]),
       fontCompartment.of(fontTheme(opts.fontSize, opts.lineHeight, opts.fontFamily)),
       writingCompartment.of(writingModeExtension(opts.writing ?? WRITING_OFF)),
       // appearance
@@ -178,7 +200,13 @@ export function styleEffects(s: StyleSpec): StateEffect<unknown>[] {
   return [
     wrapCompartment.reconfigure(s.wordWrap ? [EditorView.lineWrapping] : []),
     fontCompartment.reconfigure(fontTheme(s.fontSize, s.lineHeight, s.fontFamily)),
-    guttersCompartment.reconfigure(s.lineNumbers ? [lineNumbers(), foldGutter()] : []),
+    // R-09: same rule as at construction — foldGutter always present,
+    // lineNumbers optional. The fold StateField is installed permanently in
+    // createState, so reconfiguring this compartment cannot lose fold state.
+    guttersCompartment.reconfigure([
+      ...(s.lineNumbers ? [lineNumbers()] : []),
+      foldGutter(),
+    ]),
     writingCompartment.reconfigure(writingModeExtension(s.writing ?? WRITING_OFF)),
   ];
 }

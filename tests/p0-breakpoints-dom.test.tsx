@@ -144,16 +144,18 @@ describe("F-03: the statusbar tier is visible in the DOM it renders", () => {
     expect(statusbar()).toHaveAttribute("data-status", tier);
   });
 
-  it("shows 行列/字数/语言 at ≥900 and drops 二级 below it", async () => {
+  it("shows 行列/字数/编码/语言 at ≥900 and drops 二级 below it", async () => {
     await mountWithDoc(1280);
     expect(within(statusbar()).getByTestId("status-cursor")).toBeInTheDocument();
     expect(within(statusbar()).getByTestId("status-words")).toBeInTheDocument();
+    expect(within(statusbar()).getByTestId("status-encoding")).toBeInTheDocument();
     expect(within(statusbar()).getByTestId("status-lang")).toBeInTheDocument();
 
     cleanup();
     await mountWithDoc(899);
     expect(within(statusbar()).getByTestId("status-cursor")).toBeInTheDocument();
     expect(within(statusbar()).queryByTestId("status-words")).not.toBeInTheDocument();
+    expect(within(statusbar()).queryByTestId("status-encoding")).not.toBeInTheDocument();
     expect(within(statusbar()).queryByTestId("status-lang")).not.toBeInTheDocument();
   });
 

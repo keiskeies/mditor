@@ -11,7 +11,7 @@
  * 这句话的**前提是对的，结论是错的**：jsdom 确实取不了证，但本机装着真实的 Chromium 引擎，
  * CDP 又能走 Node 内置的 WebSocket。`scripts/focus-paint-probe.mjs` 因此直接驱动真实引擎，
  * 用真实按键（`:focus-visible` 由 Chromium 依据「用户上一次怎么交互」推导，合成
- * KeyboardEvent 走的是指针路径，量不到键盘环）把暗/亮 × 欢迎/文档/菜单/设置 十六个界面
+ * KeyboardEvent 走的是指针路径，量不到键盘环）把暗/亮 × 欢迎/文档/预览/菜单/设置 二十个界面
  * 各走一遍，量每一站**焦点到达时新出现的那一圈**（不是「聚焦元素自己那一圈」——
  * `.cm-editor:has(.cm-content:focus-visible)` 画在包裹层、`.settings__check:focus-visible +
  * .settings__toggle` 画在兄弟节点，按 `activeElement` 取样的探针会把这两处判成「没有环」）。
@@ -44,8 +44,8 @@ const PROBE = fileURLToPath(new NodeURL("../scripts/focus-paint-probe.mjs", impo
 // list, so naming it here turns `surfaces["setting"]` into a compile error instead of
 // an `undefined` that survives until `.swept` throws. Whether each cell actually
 // produced readings stays a runtime claim — the report is parsed JSON, so no type can
-// vouch for it; see 「四个界面在两套主题下都真的量到了停靠点」.
-const SURFACES = ["welcome", "document", "menu", "settings"] as const;
+// vouch for it; see 「五个界面在两套主题下都真的量到了停靠点」.
+const SURFACES = ["welcome", "document", "preview", "menu", "settings"] as const;
 type Surface = (typeof SURFACES)[number];
 const THEMES = ["dark", "light"] as const;
 type Theme = (typeof THEMES)[number];
@@ -76,6 +76,14 @@ interface Stop {
   indicator: boolean;
 }
 
+/** 一个控件聚焦并**等过渡落定**之后的读数（R-17 的透明按钮专用）。 */
+interface RevealedStop extends Reading {
+  target: string;
+  text: string;
+  focusVisible: boolean;
+  opacityWhenFocused: number;
+}
+
 interface SurfaceRun {
   surface: string;
   theme: string;
@@ -83,6 +91,7 @@ interface SurfaceRun {
   ready: boolean;
   note: string;
   swept: Stop[];
+  revealed: RevealedStop[];
   chain: unknown[];
 }
 
@@ -162,7 +171,7 @@ describe("§5.7 SC 2.4.7 焦点环的真实绘制取证", () => {
     expect(info.chrome).toBeTruthy();
   });
 
-  maybe("四个界面在两套主题下都真的量到了停靠点", () => {
+  maybe("五个界面在两套主题下都真的量到了停靠点", () => {
     const r = report();
     expect(r.ok).toBe(true);
     for (const theme of THEMES) {
@@ -264,6 +273,28 @@ describe("§5.7 SC 2.4.7 焦点环的真实绘制取证", () => {
       const toggleRing = check!.gained.find((g) => (g.target ?? "").includes("settings__toggle"));
       expect(toggleRing, `${theme}: .settings__toggle 上没有出现环`).toBeTruthy();
       expect(toggleRing!.ring).toBe(true);
+    }
+  });
+
+  maybe("R-17 代码块复制按钮：预览子树里那枚按钮真的画出键盘环", () => {
+    // 这一格是《03》R-17 验收清单里「键盘 Tab 聚焦按钮时可见并有焦点环」那一条的取证。
+    // 为什么不能只靠上面几条：按钮静止时 `opacity: 0`（preview.css），靠
+    // `pre:focus-within` 才现形——它既不在菜单栏也不在状态栏，只有把预览真正挂载
+    // （分栏模式）才会出现在焦点树里，所以探针必须有 preview 这一站。
+    // 读的是 `revealed` 而不是 `swept`：现形挂在 120ms 的 opacity 过渡上，同步扫描读到
+    // 的是过渡途中的值，而「环画出来了」与「用户看得见」恰恰在透明这件事上会分家。
+    const r = report();
+    for (const theme of THEMES) {
+      const surface = r.themes[theme].surfaces.preview;
+      expect(surface.ready, `${theme}: 分栏预览没挂载出复制按钮：${surface.note}`).toBe(true);
+      const btn = surface.revealed.find((s) => s.target.includes("mditor-copy"));
+      expect(btn, `${theme}: 焦点树里没有扫到 .mditor-copy（预览未渲染代码块？）`).toBeTruthy();
+      expect(btn!.focusVisible, `${theme}: 复制按钮不是键盘焦点`).toBe(true);
+      // 现形与画环是两件事：opacity 决定看不看得见，outline 决定焦点在哪。两者都要真。
+      expect(btn!.opacityWhenFocused, `${theme}: 聚焦后按钮仍是透明的（:focus-within 未接住键盘）`).toBeGreaterThan(0.9);
+      expect(btn!.ring, `${theme}: 复制按钮聚焦后没有描边`).toBe(true);
+      expect(btn!.clipped, `${theme}: 复制按钮的环被祖先裁切（${btn!.clipper}）`).toBe(false);
+      expect(btn!.insideViewport, `${theme}: 复制按钮的环有采样点被视口切掉`).toBe(btn!.ringPoints);
     }
   });
 

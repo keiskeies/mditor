@@ -30,7 +30,7 @@ import { useEffect, useState, type RefObject } from "react";
 
 /** §5.5.1: ≥1024 keeps the full statusbar. */
 export const FULL_STATUS_MIN_PX = 1024;
-/** §5.5.1 / F-03 二级: <900 drops 字数 and 语言. */
+/** §5.5.1 / F-03 二级: <900 drops 字数、编码 and 语言. */
 export const STATUS_DETAIL_MAX_PX = 899;
 /** §5.5.1 / F-03 三级: <760 drops 缩放 (Ctrl+= / Ctrl+- still work). */
 export const STATUS_ZOOM_MAX_PX = 759;
@@ -52,6 +52,8 @@ export interface StatusCells {
   cursor: boolean;
   mode: boolean;
   words: boolean;
+  /** 《03》 R-14 / 裁决 53: FR-file-15 的换行 + BOM 读数，与语言同属二级. */
+  encoding: boolean;
   lang: boolean;
   zoom: boolean;
 }
@@ -71,6 +73,7 @@ export function statusCells(width: number): StatusCells {
     cursor: true,
     mode: true,
     words: width > STATUS_DETAIL_MAX_PX,
+    encoding: width > STATUS_DETAIL_MAX_PX,
     lang: width > STATUS_DETAIL_MAX_PX,
     zoom: width > STATUS_ZOOM_MAX_PX,
   };

@@ -19,6 +19,7 @@ import {
   READING_FONT_STACK,
   READING_MEASURE_EM,
 } from "../preview/readingLayout.js";
+import { findFrontmatter } from "../preview/blocks.js";
 import { resolveLocalImage } from "../preview/images.js";
 import { LOCALE_TAG, type Lang } from "../i18n/index.js";
 import { PRODUCT_LANG } from "../app/uiLang.js";
@@ -44,6 +45,28 @@ export interface ExportInput {
    * language keeps the export's `<html lang>` in step with the app (《01》 §5.8).
    */
   lang?: Lang;
+}
+
+/**
+ * R-04: strip a closed top-of-document YAML frontmatter block from the source
+ * before it is rendered for export.
+ *
+ * The rule is `preview/blocks.ts#findFrontmatter` — the exact same one the
+ * preview and the outline use — so 「what counts as metadata」 cannot drift
+ * between the three surfaces. Unclosed fences are *not* stripped (the document
+ * renders as the user sees it), mirroring the preview's never-swallow rule.
+ *
+ * Stripping lives in the model layer, not the adapter, so a future
+ * 「include metadata in export」 setting is one flag here, not a change in the
+ * render path. (The preview itself keeps showing the block collapsed; the export
+ * default is different because a handed-off file is read, not edited — the
+ * YAML is for the toolchain that produced the note, not for its readers.)
+ */
+export function stripFrontmatter(text: string): string {
+  const fm = findFrontmatter(text);
+  if (!fm) return text;
+  const lines = text.split("\n");
+  return lines.slice(fm.endLine + 1).join("\n");
 }
 
 /**

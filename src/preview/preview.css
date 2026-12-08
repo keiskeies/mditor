@@ -398,7 +398,41 @@
   transition: opacity 120ms;
 }
 .preview-doc pre:hover .mditor-copy { opacity: 1; }
+/* R-17: the button is opacity:0 until hovered — a keyboard user tabbing into it
+   had no way to make it appear, let alone see where focus was. `:focus-within`
+   reveals it when any descendant (the button itself) takes focus; the ring reuses
+   the app's one focus-ring recipe (tokens.css `:focus-visible`) because the
+   preview ships its own stylesheet to the export, where that rule is absent. */
+.preview-doc pre:focus-within .mditor-copy { opacity: 1; }
+.preview-doc .mditor-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .preview-doc .mditor-copy:hover { color: var(--fg); background: var(--bg-active); }
+
+/* R-04: frontmatter renders as a collapsed metadata box (renderer.ts
+   frontmatterHtml). Token colours only — p0-color-contract pins this file. */
+.preview-doc details.mditor-meta {
+  margin: 0.8em 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-side);
+  overflow: hidden;
+}
+.preview-doc details.mditor-meta > summary {
+  padding: 6px 12px;
+  font-size: 0.85em;
+  color: var(--fg-dim);
+  cursor: pointer;
+  user-select: none;
+}
+.preview-doc details.mditor-meta > summary:hover {
+  color: var(--fg);
+  background: var(--bg-hover);
+}
+.preview-doc details.mditor-meta > pre {
+  margin: 0;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
 
 /* tables */
 /* F-06: the scroll box used to be the `<table>` itself (`display:block; overflow:auto`).

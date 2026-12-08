@@ -14,6 +14,7 @@ import { useSearch, useTabs, useUi } from "./stores.js";
 import { useSettings } from "./settings.js";
 import { commands } from "./commands.js";
 import { openFile, openFailureIsReported, useWorkspace } from "../fs/docs.js";
+import { canReplaceAll } from "../search/applyReplace.js";
 import { editorSessions } from "../editor/sessions.js";
 import { charToUtf16, sliceChars } from "../search/utf16.js";
 import { t } from "../i18n/index.js";
@@ -207,4 +208,34 @@ function locateHit(
 export function registerSearchCommands(): void {
   commands.register({ id: "search.run", titleKey: "cmd.findInFiles", run: () => void runGlobalSearch(), enabled: () => !!useWorkspace.getState().rootPath });
   commands.register({ id: "search.cancel", titleKey: "search.cancel", run: cancelGlobalSearch, enabled: () => useSearch.getState().state === "run" });
+  // 《03》 R-05. The command never writes: it opens the panel and asks it to arm
+  // the two-step, because the confirmation must name the files, and only the
+  // panel can print a list. `enabled` is the same gate the button uses. The title
+  // is 「全局替换」 — 裁决 50's own name for this feature — deliberately NOT a
+  // 「全部替换」 superstring: the palette lists every command regardless of enabled
+  // state, and fuzzy matching accepts any subsequence, so 「全部替换」 would score on
+  // both replace-alls and make the palette's Enter target a coin flip (p2 proves it).
+  commands.register({ id: "search.replaceAll", titleKey: "search.replaceAll", run: armReplaceConfirm, enabled: canReplaceAll });
+}
+
+/**
+ * Set while the `search.replaceAll` command asks for confirmation and no panel is
+ * mounted to hear the tick. The command bus cannot open a sidebar tab and then
+ * wait for the React tree to mount — so it records the intent, opens the panel,
+ * and the first panel to mount adopts it. Read-once, like `launcherSeed`: a later
+ * mount (tab switch back) must never re-arm a question that was already answered.
+ */
+let pendingReplaceArm = false;
+
+export function armReplaceConfirm(): void {
+  pendingReplaceArm = true;
+  useUi.getState().openSearchPanel();
+  useUi.getState().bumpReplaceArm();
+}
+
+/** Take the armed intent, clearing it. True only for the mount that was asked. */
+export function takeReplaceArm(): boolean {
+  const had = pendingReplaceArm;
+  pendingReplaceArm = false;
+  return had;
 }

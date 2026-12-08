@@ -8,6 +8,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save, confirm, message } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { decideAccelReload, getNavGate } from "./navGate";
+// The one accepted-image set (imagePasteModel is a pure module — no cycle).
+import { IMAGE_EXTENSIONS } from "../editor/imagePasteModel.js";
 import {
   type MBridge,
   type FsEntry,
@@ -88,6 +90,15 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 
 const MD_FILTERS = [
   { name: "Markdown / Text", extensions: ["md", "markdown", "mdown", "mdx", "txt"] },
+  { name: "All Files", extensions: ["*"] },
+];
+
+// 《03》 R-07: the 插入图片 filter is IMAGE_EXTENSIONS (imagePasteModel), the
+// one accepted-image set — see the rationale on that constant (avif out, bmp in).
+// "All Files" stays offered like MD_FILTERS does, because a filter is a
+// convenience, not a sandbox; the flow validates what actually arrives.
+const IMAGE_FILTERS = [
+  { name: "Image", extensions: [...IMAGE_EXTENSIONS] },
   { name: "All Files", extensions: ["*"] },
 ];
 
@@ -200,6 +211,15 @@ export function createTauriBridge(): MBridge {
     async openMarkdownFile() {
       const p = await open({ directory: false, multiple: false, filters: MD_FILTERS, title: "打开 Markdown" });
       if (typeof p !== "string" || !p) return null;
+      await call("add_root", { path: p });
+      return canonPath(p);
+    },
+    async openImageFile() {
+      const p = await open({ directory: false, multiple: false, filters: IMAGE_FILTERS, title: "插入图片" });
+      if (typeof p !== "string" || !p) return null;
+      // same root-authorization rule as openMarkdownFile: the picked file may
+      // live outside the workspace, and readBinary below is only answered for
+      // authorized roots.
       await call("add_root", { path: p });
       return canonPath(p);
     },

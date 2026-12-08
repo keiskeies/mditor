@@ -16,11 +16,11 @@ import { useSettings } from "../app/settings.js";
 import { resolveTheme } from "../app/themeMode.js";
 import { useTabs, useUi } from "../app/stores.js";
 import { t, getLang } from "../i18n/index.js";
-import { renderFullHtml } from "../preview/renderer.js";
+import { renderFullHtml, type PreviewLabels } from "../preview/renderer.js";
 import { previewOptionsFor } from "../preview/options.js";
 import { editorSessions } from "../editor/sessions.js";
 import { extractOutline } from "../editor/md/outline.js";
-import { buildHtmlDocument, collectLocalImages, exportFileName, exportPath, type ExportResult } from "./exportHtmlModel.js";
+import { buildHtmlDocument, collectLocalImages, exportFileName, exportPath, stripFrontmatter, type ExportResult } from "./exportHtmlModel.js";
 
 /**
  * Cap per embedded image (F-18). Base64 grows a file by ~4/3 and the whole export
@@ -95,8 +95,23 @@ async function buildActiveExport(): Promise<{ html: string; missed: number; writ
 
   const text = editorSessions.getText(id);
   const settings = useSettings.getState().settings;
-  const opts = previewOptionsFor(settings, tab?.path ?? null);
-  const bodyHtml = renderFullHtml(text, opts);
+  // R-17 label injection at the export call site: the preview core is i18n-free,
+  // so the export builds its own label bag. Language choice: the *persisted UI
+  // language* (`getLang()`/`t()`), not the document's — the same decision `<html
+  // lang>` already makes below (F-19): the file is generated on this machine, for
+  // this user, right now. A reader of another language can still open it; only
+  // the optional copy-button chrome (absent from a static export anyway unless
+  // the reader executes scripts) would ever show these strings.
+  const labels: PreviewLabels = {
+    copy: t("preview.copyCode"),
+    copied: t("preview.copied"),
+    metaSummary: t("preview.metaSummary"),
+    metaEmpty: t("preview.metaEmpty"),
+  };
+  const opts = previewOptionsFor(settings, tab?.path ?? null, labels);
+  // R-04: an exported page is read, not edited — the YAML frontmatter is tool
+  // metadata, so it is stripped by default (model-layer rule, flip-ready).
+  const bodyHtml = renderFullHtml(stripFrontmatter(text), opts);
 
   const title = titleOf(text, tab?.path ?? "");
   const fileName = exportFileName(tab?.path ?? null, title);

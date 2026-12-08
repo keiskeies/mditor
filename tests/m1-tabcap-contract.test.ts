@@ -132,8 +132,15 @@ describe("FR-tab-02 actions are real commands, not dead code", () => {
 });
 
 describe("§4.2 statusbar right end is complete", () => {
-  it("行列 / 字数 / 语言 / 模式 / 缩放 all render", () => {
-    for (const id of ["status-cursor", "status-words", "status-lang", "modeswitch", "status-zoom"])
+  it("行列 / 字数 / 编码 / 语言 / 模式 / 缩放 all render", () => {
+    for (const id of [
+      "status-cursor",
+      "status-words",
+      "status-encoding",
+      "status-lang",
+      "modeswitch",
+      "status-zoom",
+    ])
       expect(statusSrc, `missing ${id}`).toContain(`data-testid="${id}"`);
   });
 
@@ -142,5 +149,7 @@ describe("§4.2 statusbar right end is complete", () => {
     expect(statusSrc).toMatch(/runCommand\("view\.zoomReset"\)/);
     // FR-file-15 is the source of truth for 语言, not a hard-coded extension list
     expect(statusSrc).toMatch(/isMarkdownDoc\(activeTab\?\.path, fileExtensions\)/);
+    // …and for 编码: the cell prints the tab's detected facts, so it cannot be a label
+    expect(statusSrc).toMatch(/encodingLabel\(activeTab\)/);
   });
 });

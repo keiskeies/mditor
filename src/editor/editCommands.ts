@@ -6,6 +6,7 @@
 import { commands } from "../app/commands.js";
 import { useTabs, useUi } from "../app/stores.js";
 import { t } from "../i18n/index.js";
+import { insertImageFlow } from "./imagePaste.js";
 import { editorSessions } from "./sessions.js";
 import {
   toggleMarker,
@@ -160,6 +161,16 @@ export function registerEditCommands(): void {
     id: "edit.trimTrailingWhitespace",
     titleKey: "cmd.trimTrailing",
     run: () => trimTrailing(),
+    enabled: hasEditor,
+  });
+  // 《03》 R-07: 插入图片. No accelerator — 裁决 41 freezes 附录 A, so new
+  // commands ship menu/palette-only (precedent: edit.trimTrailingWhitespace,
+  // view.exportHtml, view.typewriterMode all register without accel).
+  // titleKey reuses the pre-existing `edit.insertImage` copy.
+  commands.register({
+    id: "edit.insertImage",
+    titleKey: "edit.insertImage",
+    run: () => void insertImageFlow(activeId()),
     enabled: hasEditor,
   });
 }

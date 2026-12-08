@@ -4,7 +4,7 @@
  */
 import { bridge } from "../bridge/index.js";
 import { getNavGate, mayDrainOpens } from "../bridge/navGate.js";
-import { useTabs, useUi, type TabMeta, nextTabId } from "../app/stores.js";
+import { useTabs, useUi, type TabMeta, type ClosedTab, nextTabId } from "../app/stores.js";
 import { basename } from "./pathUtil.js";
 import { t } from "../i18n/index.js";
 import { commands } from "../app/commands.js";
@@ -14,6 +14,7 @@ import { useSettings } from "../app/settings.js";
 import { useMode } from "../app/stores.js";
 import { useConflict } from "./conflict.js";
 import { sessionSnapshot, writeSession } from "./session.js";
+import { clearDraft, flushDrafts } from "./drafts.js";
 import { askDirty } from "./dirtyGuard.js";
 import { describeFsError } from "./fsErrors.js";
 
@@ -209,6 +210,9 @@ export async function openFile(
       tabs.open({ id: tabId, path, name: basename(path), eol: r.eol, bom: r.hadBom });
     }
     await touch(path);
+    // 《03》 R-06: reopening a file retires its closed-tab entry, so the stack
+    // never offers to reopen something that is already on the tab strip.
+    for (const c of [...useTabs.getState().closed]) if (c.path === path) useTabs.getState().dropClosed(c.id);
     const doc: LoadedDoc = {
       tabId,
       path,
@@ -255,15 +259,38 @@ export async function openFileDialog(): Promise<OpenResult | null> {
 export async function openFolderDialog(): Promise<string | null> {
   const path = await bridge().openFolder();
   if (!path) return null;
+  await openFolderWorkspace(path);
+  return path;
+}
+
+/**
+ * Open a folder the app already knows about as the workspace — no dialog.
+ *
+ * Three surfaces need exactly this (a dropped folder, a 「最近文件夹」 row, and the
+ * quick panel 《03》 R-08 adds), and they had been each writing their own three-call
+ * sequence. The order is not free either: `addRoot` before `setRoot`, because the
+ * desktop host's root whitelist is what makes the tree read legal, and setting the
+ * root first would let the tree's first read race the grant. A failed grant is
+ * swallowed like it has always been: the host only refuses paths outside its scope,
+ * and the web shell has no scope to grant — the workspace still opens there.
+ */
+export async function openFolderWorkspace(path: string): Promise<void> {
+  await bridge().addRoot(path).catch(() => undefined);
   await pushRecentFolder(path);
   useWorkspace.getState().setRoot(path);
-  return path;
+  useUi.getState().toast({ kind: "success", msg: t("toast.dropFolder", { name: basename(path) }) });
 }
 
 /** save the given tab; if untitled, go through save-as. */
 export async function saveTab(tabId: string, opts: { forceAs?: boolean } = {}): Promise<{ ok: boolean; error?: string }> {
   const tab = useTabs.getState().byId(tabId);
   if (!tab) return { ok: false, error: "tab gone" };
+  // 《03》 R-01: a successful save-as is exactly the 「清理」 moment — the draft's
+  // bytes are on disk now, so the snapshot in `drafts.json` is stale data that
+  // must not resurrect after a crash. Captured before `setPath` below rewrites
+  // the flag; a *file* tab never has a draft entry (`draftPlan` filters on
+  // `path === null`), so only untitled saves pay the (queue-serialized) rewrite.
+  const wasUntitled = tab.path === null;
   let path = tab.path;
   if (!path || opts.forceAs) {
     const p = await bridge().saveAs();
@@ -286,6 +313,7 @@ export async function saveTab(tabId: string, opts: { forceAs?: boolean } = {}): 
     useTabs.getState().setSavedMtime(tabId, wr.mtimeMs);
     editorSessions.markSaved(tabId);
     useConflict.getState().clear(tabId); // FR-file-09: keeping mine = banner done
+    if (wasUntitled) await clearDraft(tabId); // 《03》 R-01: saved ⇒ no draft to recover
     await pushRecentFile(path);
     return { ok: true };
   } catch (e) {
@@ -296,13 +324,159 @@ export async function saveTab(tabId: string, opts: { forceAs?: boolean } = {}): 
 // ---------------------------------------------------------------------------
 
 /**
+ * 《03》 R-06: how many closed tabs stay reopenable.
+ *
+ * 20 sits deliberately between the two caps this file already obeys: 15 recent
+ * files (`RECENT_FILES_MAX` — what the user worked on lately) and the default
+ * 25-tab window (`DEFAULT_MAX_TABS`, FR-file-03). Below the tab cap is the
+ * mechanical reason: pressing Ctrl+Shift+T until the stack empties must never
+ * itself hit 「标签已满」, which would turn a recovery command into a refusal.
+ * Above the recents list is the human reason: nobody mis-closes more files than
+ * they recently opened, and an unbounded stack keeps buffers the user has
+ * already forgotten about alive in memory.
+ */
+export const REOPEN_STACK_MAX = 20;
+
+/**
+ * Remember a buffer that is really going away, so `tab.reopen` can put it back.
+ *
+ * Must run *before* `editorSessions.dispose` — after it, the text is gone.
+ * Untitled tabs are the whole point (their only copy was in memory), so their
+ * text and caret are captured verbatim; a file tab needs only its path because
+ * its bytes are on disk. `text: null` therefore means "a file tab".
+ *
+ * Deliberately NOT called for a file that vanished or was deleted
+ * (`externalChanges.handleDeleted`, `fileOps.removeEntry` close through the
+ * store directly): reopening a path that no longer exists is a guaranteed
+ * error dialog, not a recovery.
+ */
+function rememberClosed(tabId: string): void {
+  const tab = useTabs.getState().byId(tabId);
+  if (!tab) return;
+  const hasSession = editorSessions.has(tabId);
+  const text = tab.path === null ? (hasSession ? editorSessions.getText(tabId) : null) : null;
+  // An untitled tab with no session can only be the pristine seed — nothing to
+  // recover, and restoring it would resurrect an empty tab the user already closed.
+  if (tab.path === null && (!hasSession || (text === "" && !tab.dirty))) return;
+  // A background tab has a state but no view, and its selection is just as worth
+  // restoring — read the field directly rather than through `withView`, which
+  // would only ever capture the focused tab's caret.
+  const sel = editorSessions.selection(tabId);
+  const entry: ClosedTab = {
+    id: tab.id,
+    path: tab.path,
+    name: tab.name,
+    eol: tab.eol,
+    bom: tab.bom,
+    text,
+    sel,
+    dirty: tab.dirty,
+    mode: useMode.getState().modeFor(tab.path ?? tab.id),
+  };
+  const st = useTabs.getState();
+  // A path that is already open elsewhere must not sit in the stack either —
+  // `openFile` evicts by path when a closed file is opened again (see there).
+  st.pushClosed(entry, REOPEN_STACK_MAX);
+}
+
+/**
+ * 《03》 R-06 恢复关闭的标签: put the most recently closed tab back (LIFO, so
+ * repeated presses walk backwards through the closes in the opposite order).
+ *
+ * The tab id is reused for an untitled buffer, which is what lets the restored
+ * tab keep its per-doc 视图模式 (`useMode.perDoc` is keyed by id when there is no
+ * path). A file tab goes through the ordinary open path instead — that re-runs
+ * the FR-file-03 cap, the FR-file-09 mtime baseline and the recent-file stamp,
+ * and a reopen must not be a side door around any of them.
+ */
+export async function reopenClosedTab(): Promise<void> {
+  const st = useTabs.getState();
+  const entry = st.popClosed();
+  if (!entry) return; // the command is greyed when the stack is empty (FR-nav-06)
+  if (entry.path) {
+    const r = await openFile(entry.path, { forceReloadIfClean: true });
+    if (!r.ok) {
+      // The entry is gone either way — keeping it would let the user press the
+      // chord forever against a path that does not exist. The toast says what
+      // happened; `describeFsError` already makes it a sentence, and the path is
+      // appended because a failed reopen the user cannot name is not actionable.
+      if (!openFailureIsReported(r.error)) reportOpenError(r.error, entry.path);
+      return;
+    }
+    return;
+  }
+  // untitled: recreate the tab and reseat the buffer. `dirty` comes from the
+  // entry — a closed untitled is dirty by construction (a pristine empty one is
+  // never remembered), but reading it back rather than hard-coding `true` keeps
+  // this honest if the remembering rule ever changes.
+  if (!makeRoomForTab()) {
+    st.pushClosed(entry, REOPEN_STACK_MAX); // the cap refused: nothing was lost
+    return;
+  }
+  st.open({ id: entry.id, path: null, name: entry.name, dirty: entry.dirty, eol: entry.eol, bom: entry.bom });
+  const s = useSettings.getState().settings;
+  editorSessions.ensure(entry.id, entry.text ?? "", {
+    // the mode the tab had, not the global default — a reopened 所见即所得 document
+    // coming back in 源码 mode reads as if the text had changed
+    mode: entry.mode,
+    live: liveOptionsFor(entry.id),
+    wordWrap: s.wordWrap,
+    fontSize: s.fontSize,
+    lineHeight: s.lineHeight,
+    fontFamily: s.fontFamily,
+    lineNumbers: s.showLineNumbers,
+  });
+  // `ensure`/`replaceDoc` both rebase `savedDoc` onto the text they install —
+  // correct for a load, wrong here: an unsaved buffer's saved content is nothing,
+  // so the baseline goes back to the empty document (the same representation a
+  // pristine untitled already uses) and the dirty flag comes out right on its own.
+  editorSessions.replaceDoc(entry.id, entry.text ?? "");
+  editorSessions.markUnsaved(entry.id);
+  useTabs.getState().setDirty(entry.id, entry.text !== "");
+  const sel = entry.sel;
+  if (sel) editorSessions.setSelection(entry.id, sel[0], sel[1]);
+  useUi.getState().toast({ kind: "info", msg: t("toast.tabReopened", { name: entry.name }) });
+}
+
+/**
  * Drop a buffer without writing (FR-file-08 「不保存」). The editor session goes
  * with it — leaving it behind would resurrect a stale view if the same id were
  * ever reused, and the map is keyed by tab id.
+ *
+ * Every discard is remembered for 《03》 R-06, including the two the user did not
+ * ask for (the FR-file-03 cap victim, and 「不保存」 during a window close):
+ * offering `tab.reopen` for a buffer that is about to stop existing is never
+ * wrong, and on the cap path it is the difference between an eviction the user
+ * can undo and one they cannot.
  */
 export function discardTab(tabId: string): void {
+  rememberClosed(tabId);
   useTabs.getState().close(tabId);
   editorSessions.dispose(tabId);
+}
+
+/**
+ * 《03》 R-15: throw the buffer away and show what is on disk.
+ *
+ * This is the same action the FR-file-09 conflict banner's 「重新载入」 performs, and
+ * the banner is what proved it needed a home of its own: until now the only way to
+ * say "the disk is right, mine is wrong" was to notice an external change first.
+ *
+ * Discarding is *not* reversible, so the two callers differ on purpose. The banner
+ * button is an explicit answer to a question the app asked, so it calls this
+ * directly even when dirty. The palette/menu path has `enabled` gate on a clean tab
+ * instead (see `registerFileCommands`): offering a silent discard to a buffer with
+ * unsaved work — without asking, next to commands that never lose anything — is the
+ * one thing FR-file-08 forbids, and FR-nav-06 prefers a greyed row to a trap.
+ */
+export async function reloadFromDisk(tabId: string): Promise<void> {
+  const tab = useTabs.getState().byId(tabId);
+  if (!tab?.path) return;
+  const r = await openFile(tab.path, { forceReload: true });
+  if (r.ok) useUi.getState().toast({ kind: "success", msg: t("toast.reloaded", { name: tab.name }) });
+  else if (!openFailureIsReported(r.error)) reportOpenError(r.error, tab.path);
+  // FR-file-09: the banner existed to ask *which* version to keep; this answered it.
+  useConflict.getState().clear(tabId);
 }
 
 /** close tab with the FR-file-08 three-state prompt (保存 / 不保存 / 取消). */
@@ -316,6 +490,13 @@ export async function closeTab(tabId: string): Promise<boolean> {
       const r = await saveTab(tabId);
       // a failed write must not lose the buffer, so it is treated as a cancel
       if (!r.ok) return false;
+    } else {
+      // 《03》 R-01 「不保存」: the user explicitly threw the buffer away, so the
+      // snapshot must go with it — otherwise a crash *after* this close would
+      // resurrect text the user chose to delete. Only an untitled dirty tab ever
+      // has an entry (`draftPlan` filters), and a *clean* close skips this
+      // because `clearDraft` no-ops when the id is absent from the file.
+      if (tab.path === null) await clearDraft(tabId);
     }
   }
   discardTab(tabId);
@@ -409,6 +590,10 @@ export async function confirmDiscardDirtyTabs(): Promise<{ ok: boolean }> {
       if (!r.ok) return { ok: false }; // a failed save must not risk the buffer
       continue; // saving cleared the flag; the loop re-scans
     }
+    // 《03》 R-01 「不保存」: same cleanup as `closeTab`'s discard branch — the
+    // user gave the buffer up, so the crash snapshot goes with it. Read the
+    // untitled flag before the tab leaves the store.
+    if (tab.path === null) await clearDraft(tab.id);
     discardTab(tab.id); // 不保存: the buffer (and the reason to ask) is gone
   }
 }
@@ -456,6 +641,12 @@ export async function closeWindowFlow(): Promise<void> {
     // than the debounce interval before closing would never be flushed — and this
     // is the one path where no later write can be relied on to restore the tabs.
     await persistSessionNow();
+    // 《03》 R-01: same reason, same place, for the draft snapshots — the close
+    // path must not end on a pending 800 ms debounce. (On the *clean* exit the
+    // tabs were just saved or discarded, so this rewrite is what deletes their
+    // entries; on a force-quit that skips this function, the last debounced
+    // snapshot is exactly what a later boot restores.)
+    await flushDrafts();
     await bridge().closeWindow();
   } finally {
     clearInterval(hb);
@@ -493,9 +684,32 @@ export function registerFileCommands(): void {
     run: (ctx) => void openFileCommandFlow(typeof ctx?.path === "string" ? ctx.path : undefined),
   });
   commands.register({ id: "file.openFolder", titleKey: "cmd.openFolder", run: () => void openFolderDialog() });
+  // 《03》 R-08 · FR-file-10 「最近文件夹菜单」. Deliberately *not* gated on a non-empty
+  // history: with no records the picker says 「还没有打开过文件夹」, which teaches the user
+  // where this row will be useful next week. A greyed row teaches nothing and reads as a
+  // broken feature on a fresh install.
+  commands.register({
+    id: "file.openRecentFolder",
+    titleKey: "cmd.openRecentFolder",
+    run: () => useUi.getState().setQuickPanel("folder"),
+  });
   commands.register({ id: "file.save", titleKey: "cmd.save", run: () => void saveActive() });
   commands.register({ id: "file.saveAs", titleKey: "cmd.saveAs", run: () => void saveActive(true) });
   commands.register({ id: "file.saveAll", titleKey: "cmd.saveAll", run: () => void saveAll() });
+  // 《03》 R-15: the i18n key existed with no command behind it. Gate keeps it
+  // unreachable for a buffer a reload would silently destroy (see `reloadFromDisk`).
+  commands.register({
+    id: "file.reloadFromDisk",
+    titleKey: "cmd.reloadFromDisk",
+    run: () => {
+      const tab = useTabs.getState().active();
+      if (tab) void reloadFromDisk(tab.id);
+    },
+    enabled: () => {
+      const tab = useTabs.getState().active();
+      return !!tab?.path && !tab.dirty;
+    },
+  });
   commands.register({ id: "tab.close", titleKey: "cmd.closeTab", run: () => void closeActive(), enabled: () => useTabs.getState().activeId !== null });
   // FR-tab-02 right-click menu items. Registered as commands (not inline
   // handlers) so the palette, the menu and the context menu are the same code
@@ -528,6 +742,15 @@ export function registerFileCommands(): void {
     titleKey: "cmd.closeAllTabs",
     run: () => void closeAllTabs(),
     enabled: () => useTabs.getState().tabs.length > 0,
+  });
+  // 《03》 R-06 恢复关闭的标签. Greyed on an empty stack (FR-nav-06: a dead
+  // affordance is a contract violation), which is also what keeps the chord
+  // harmless when pressed for the first time.
+  commands.register({
+    id: "tab.reopen",
+    titleKey: "cmd.reopenClosed",
+    run: () => void reopenClosedTab(),
+    enabled: () => useTabs.getState().closed.length > 0,
   });
   // appendix A Ctrl+Shift+W 关闭窗口 (dirty-guarded above)
   commands.register({ id: "window.close", titleKey: "cmd.closeWindow", run: () => void closeWindowFlow() });

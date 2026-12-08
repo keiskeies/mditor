@@ -33,6 +33,7 @@ interface HarmonyProxy {
   appInfo(): Promise<AppInfo>;
   openFolder(): Promise<string | null>;
   openMarkdownFile(): Promise<string | null>;
+  openImageFile(): Promise<string | null>;
   saveAs(): Promise<string | null>;
   listDir(path: string): Promise<FsEntry[]>;
   readFile(path: string): Promise<ReadFileResult>;
@@ -127,6 +128,7 @@ export function createHarmonyBridge(): MBridge {
     appInfo: () => call(() => p().appInfo()),
     openFolder: () => call(() => p().openFolder()),
     openMarkdownFile: () => call(() => p().openMarkdownFile()),
+    openImageFile: () => call(() => p().openImageFile()),
     saveAs: () => call(() => p().saveAs()),
     listDir: (path) => call(() => p().listDir(path)),
     readFile: (path) =>

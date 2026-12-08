@@ -376,9 +376,11 @@ describe("《02》 规格在 app.css 里生效", () => {
     const ICONS_TSX = read("../src/panels/icons.tsx");
     expect(ICONS_TSX).toMatch(/size = 14/);
     expect(ICONS_TSX).toMatch(/width=\{size\} height=\{size\}/);
-    // And Welcome takes that default: 7 glyphs, none of them re-sized locally.
+    // And Welcome takes that default: 8 glyphs, none of them re-sized locally. The eighth
+    // is 《03》 R-08's folder glyph — the 「最近文件夹」 section reuses the same row markup
+    // (and therefore the same shared default) as 「最近文件」 rather than styling its own.
     const calls = WELCOME_TSX.match(/<Icon className="welcome__ico"[^/]*\/>/g) ?? [];
-    expect(calls.length).toBe(7);
+    expect(calls.length).toBe(8);
     expect(calls.filter((c) => c.includes("size="))).toEqual([]);
   });
 

@@ -363,6 +363,43 @@ function sweepInPage(restMap) {
   return results;
 }
 
+/**
+ * Focus the controls matching `selector`, wait for any reveal transition to settle,
+ * then read them.
+ *
+ * This is the honest pass for a control that is transparent until it is revealed:
+ * `.mditor-copy` is `opacity: 0` and appears through `pre:focus-within` behind a
+ * 120ms `transition: opacity` (preview.css, R-17). The synchronous `sweepInPage`
+ * reads computed styles the instant it focuses, so it would capture an opacity in
+ * flight — and an opacity ramp is exactly the case where "the ring is declared" and
+ * "the user can see it" disagree. One await per control is the cheapest way to make
+ * the reading mean "what is on screen once things have settled".
+ */
+async function revealFocusInPage(selector) {
+  const P = window.__mdprobe;
+  const settle = () => new Promise((r) => setTimeout(r, 260)); // > the 120ms opacity transition
+  const restore = document.activeElement;
+  const results = [];
+  for (const el of document.querySelectorAll(selector)) {
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) continue;
+    el.focus();
+    if (document.activeElement !== el) continue;
+    await settle();
+    const cs = getComputedStyle(el);
+    results.push({
+      probeId: P.probeId(el),
+      target: P.labelOf(el),
+      text: (el.textContent || el.value || "").trim().slice(0, 24),
+      focusVisible: el.matches(":focus-visible"),
+      opacityWhenFocused: Number.parseFloat(cs.opacity),
+      ...P.readRing(el),
+    });
+  }
+  if (restore && restore.focus) restore.focus();
+  return results;
+}
+
 function readTabStopInPage(previousId) {
   const P = window.__mdprobe;
   const el = document.activeElement;
@@ -407,6 +444,27 @@ async function openSurfaceInPage(which) {
         await wait(400);
       }
       return { ready: !!cm, note: "文档态：标签、标签关闭、侧栏页签、面包屑、编辑器、状态栏" };
+    }
+    case "preview": {
+      // R-17 的复制按钮画在**预览**子树里，而预览只在分栏模式挂载（EditorArea 按
+      // mode==="split" 门控），所以「document」那站（源码模式）永远扫不到它。这一站
+      // 补的就是那一处：真实分栏、真实代码块、真实按钮。
+      if (!document.querySelector(".cm-content")) click("welcome-new-file");
+      await wait(500);
+      const cm = document.querySelector(".cm-content");
+      if (!cm) return { ready: false, note: "编辑器未挂载" };
+      cm.focus();
+      document.execCommand("selectAll");
+      document.execCommand("insertText", false, "# 标题\n\n```js\nconst a = 1;\n```\n");
+      await wait(400);
+      click("mode-split");
+      // 预览走 debounce + 分片管线，轮询等按钮出现而不是拍一个固定毫秒数
+      let btn = null;
+      for (let i = 0; i < 40 && !btn; i++) {
+        await wait(100);
+        btn = document.querySelector(".mditor-copy");
+      }
+      return { ready: !!btn, note: "分栏预览：代码块复制按钮（R-17，画在预览子树、随 overflow 容器最容易被裁）" };
     }
     case "menu": {
       if (!click("menu-file")) return { ready: false, note: "找不到菜单栏" };
@@ -508,7 +566,11 @@ async function measureSurface(session, surface, theme) {
   const active = await evaluate(session, fullStrokesInPage);
   const swept = await evaluate(session, sweepInPage, rest);
   const chain = await tabChain(session);
-  return { surface, theme: theme, appliedTheme, ...opened, rest, active, focused, swept, chain };
+  // Run for every surface, not just the one expected to match: an empty array where a
+  // control was expected is then visible in the report as `revealed: []` rather than
+  // as a missing key, and a copy button that turns up somewhere unexpected is measured.
+  const revealed = await evaluate(session, revealFocusInPage, ".mditor-copy");
+  return { surface, theme: theme, appliedTheme, ...opened, rest, active, focused, swept, chain, revealed };
 }
 
 async function main() {
@@ -534,7 +596,7 @@ async function main() {
     const out = { url: session.url, chrome: session.chrome, ok: true, themes: {} };
     for (const theme of ["dark", "light"]) {
       const surfaces = {};
-      for (const surface of ["welcome", "document", "menu", "settings"]) {
+      for (const surface of ["welcome", "document", "preview", "menu", "settings"]) {
         surfaces[surface] = await measureSurface(session, surface, theme);
       }
       out.themes[theme] = { surfaces };

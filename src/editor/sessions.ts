@@ -160,6 +160,19 @@ class EditorSessions {
     if (s) s.savedDoc = s.state.doc.toString();
   }
 
+  /**
+   * The mirror of `markSaved` for a buffer that has never been written: an
+   * untitled document's saved content is *nothing*, which is how a pristine one
+   * is already modelled (`ensure(id, "")`). `replaceDoc` deliberately rebases
+   * `savedDoc` onto the swapped-in text — right for a load, wrong for restoring
+   * unsaved work, which is why the restore path rebases back to the empty
+   * document instead of re-implementing the swap.
+   */
+  markUnsaved(id: string): void {
+    const s = this.map.get(id);
+    if (s) s.savedDoc = "";
+  }
+
   isDirty(id: string): boolean {
     const s = this.map.get(id);
     return !!s && s.state.doc.toString() !== s.savedDoc;
@@ -178,6 +191,35 @@ class EditorSessions {
     if (s.view) applyStyle(s.view, st);
     // detached tabs keep their style on the state so the next mount gets it
     else s.state = s.state.update({ effects: styleEffects(st) }).state;
+  }
+
+  /**
+   * The main selection as [anchor, head], mounted or not (the state is always
+   * current — `onViewUpdate` and every dispatch path absorb into it).
+   */
+  selection(id: string): [number, number] | null {
+    const s = this.map.get(id);
+    if (!s) return null;
+    const r = s.state.selection.main;
+    return [r.anchor, r.head];
+  }
+
+  /**
+   * Move the caret whether or not a view is mounted (the same mount-or-state
+   * split as `dispatchEffects`). A tab created moments before React mounts its
+   * panel has a state and no view, and a restored caret must not depend on that
+   * race — `withView` would silently return false and drop it.
+   */
+  setSelection(id: string, anchor: number, head: number): boolean {
+    const s = this.map.get(id);
+    if (!s) return false;
+    if (s.view) {
+      s.view.dispatch({ selection: { anchor, head } });
+      s.state = s.view.state;
+    } else {
+      s.state = s.state.update({ selection: { anchor, head } }).state;
+    }
+    return true;
   }
 
   /** programmatic edit path used by palette/find/format commands */

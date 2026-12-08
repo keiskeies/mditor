@@ -76,8 +76,3 @@ export function renderMathBlock(src: string): string {
   if (oneLine) return renderMath(oneLine[1]!, true);
   return renderMath(inner, true);
 }
-
-/** true when a fenced block is a mermaid block (FR-pv-02: default off, lazy) */
-export function isMermaidFence(info: string): boolean {
-  return /^\s*mermaid\b/i.test(info);
-}

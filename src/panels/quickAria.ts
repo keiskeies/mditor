@@ -1,5 +1,5 @@
 /**
- * Shared ARIA wiring for the three `quick__*` panels (命令面板 / 快速打开 / 前往标题).
+ * Shared ARIA wiring for the `quick__*` panels (命令面板 / 快速打开 / 前往标题 / 最近文件夹).
  *
  * They are all the same widget: a text input whose arrow keys move a selection in a
  * list that stays open while the panel is up — the WAI-ARIA combobox pattern §5.2's
@@ -29,4 +29,10 @@ export const QUICK_ROW_ID = {
   cmd: "cmd-row",
   file: "quick-file-row",
   heading: "quick-heading-row",
+  /**
+   * The option *ids*, not the row testids: a folder literally named `0` would otherwise
+   * share an id with the first option. The picker's rows are `quick-folder-item-<name>`,
+   * the same `-item-` shape the welcome page and the start card use for the same data.
+   */
+  folder: "quick-folder-row",
 } as const;

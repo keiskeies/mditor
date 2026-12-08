@@ -31,14 +31,14 @@ import {
   createFileSync, createDirSync, renameSync, removeSync, statSync, existsSync,
   type FsEntry,
 } from './FileModel';
-import { pickFolder, pickMarkdownFile, pickSaveLocation } from './SAF';
+import { pickFolder, pickImageFile, pickMarkdownFile, pickSaveLocation } from './SAF';
 
 const DOMAIN = 0x8000;
 const TAG = 'MDitorBridge';
 
 /** Every method the page may call on `mditorBridge` (proxy methodList). */
 export const BRIDGE_METHODS: string[] = [
-  'appInfo', 'openFolder', 'openMarkdownFile', 'saveAs',
+  'appInfo', 'openFolder', 'openMarkdownFile', 'openImageFile', 'saveAs',
   'listDir', 'readFile', 'writeFile', 'writeBinary', 'readBinary',
   'createFile', 'createDir', 'rename', 'remove', 'exists', 'stat',
   'listTree', 'watchRoot', 'unwatchRoot',
@@ -86,6 +86,11 @@ export class MdHarmonyBridge {
 
   openMarkdownFile(): Promise<string | null> {
     return pickMarkdownFile(this.context);
+  }
+
+  /** openImageFile() — 《03》 R-07: 插入图片 picker (image-filtered SAF picker). */
+  openImageFile(): Promise<string | null> {
+    return pickImageFile(this.context);
   }
 
   saveAs(): Promise<string | null> {

@@ -93,6 +93,12 @@ export interface MBridge {
   openFolder(): Promise<string | null>;
   /** native md/txt file picker; null on cancel. */
   openMarkdownFile(): Promise<string | null>;
+  /**
+   * 《03》 R-07 插入图片: native image picker (the extension filter is
+   * `IMAGE_EXTENSIONS` from imagePasteModel — an offer the paste pipeline
+   * refuses would be a UX bug, so the two lists are one set); null on cancel.
+   */
+  openImageFile(): Promise<string | null>;
   /** native save-as dialog; null on cancel. */
   saveAs(): Promise<string | null>;
   listDir(path: string): Promise<FsEntry[]>;

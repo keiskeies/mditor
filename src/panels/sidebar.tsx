@@ -14,7 +14,7 @@ import { bridge } from "../bridge/index.js";
 import { useUi, useTabs } from "../app/stores.js";
 import { runCommand } from "../app/commands.js";
 import { t } from "../i18n/index.js";
-import { openFile, openFailureIsReported, useWorkspace } from "../fs/docs.js";
+import { openFile, openFailureIsReported, openFolderWorkspace, useWorkspace } from "../fs/docs.js";
 import { useTree, visibleRows, firstChildIdx, parentIdx, type TreeNode } from "../fs/tree.js";
 import { OutlinePanel } from "./outline.js";
 import { EmptyState } from "./EmptyState.js";
@@ -126,8 +126,13 @@ export function Sidebar() {
  */
 function StartCard() {
   const files = useRecentDocs((s) => s.files);
+  const folders = useRecentDocs((s) => s.folders);
   const now = Date.now();
   const recent = files.slice(0, WELCOME_RECENT_MAX);
+  // 《03》 R-08: folders before files, for the reason the welcome page gives — reopening a
+  // project is the stronger intent. No time column here: the card is narrow and a folder is
+  // chosen by which project it is, not by when it was last opened.
+  const recentFolders = folders.slice(0, WELCOME_RECENT_MAX);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
   const revealed = useUi((s) => s.sidebarRevealed);
   const visible = revealed ?? sidebarOpen;
@@ -172,6 +177,26 @@ function StartCard() {
         <span>{t("welcome.openFile")}</span>
         <Chord command="file.open" />
       </button>
+      {recentFolders.length > 0 && (
+        <div className="start__recent" data-testid="start-folder">
+          <h4>{t("welcome.recentFolders")}</h4>
+          {recentFolders.map((row) => (
+            <button
+              key={row.path}
+              className="welcome__file"
+              title={row.path}
+              /* Keyed by path, unlike the file rows below: two remembered folders
+                 sharing a basename (`C:\web\src`, `D:\game\src`) is the normal case for a
+                 folder history, and a duplicated testid breaks every lookup after the
+                 first. 文件 rows keep the basename key because 《02》 addresses them by name. */
+              data-testid={`start-folder-item-${row.path}`}
+              onClick={() => void openFolderWorkspace(row.path)}
+            >
+              <span className="tree__name">{baseName(row.path)}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {recent.length > 0 && (
         <div className="start__recent" data-testid="start-recent">
           <h4>{t("welcome.recent")}</h4>

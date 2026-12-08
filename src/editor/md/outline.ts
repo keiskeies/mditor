@@ -3,7 +3,7 @@
  * stream the preview renders, and heading anchors `mdh-<n>` are assigned here —
  * so the outline, Go-to-Heading (M7) and sync-scroll all agree on identity.
  */
-import { splitBlocks } from "../../preview/blocks.js";
+import { findFrontmatter, splitBlocks } from "../../preview/blocks.js";
 
 export interface Heading {
   level: number;
@@ -50,7 +50,14 @@ export function headingInfo(src: string): { level: number; text: string } | null
 
 /** outline + anchors for a document, in document order */
 export function extractOutline(text: string): Heading[] {
-  return outlineFromBlocks(splitBlocks(text));
+  // Double insurance (R-04): splitBlocks already classifies a closed top
+  // frontmatter block as `frontmatter`, which the heading filter below drops.
+  // This line-range skip covers any stream where those lines still look like
+  // headings — e.g. a `title: x` + `---` pair misread as setext — so metadata
+  // can never leak into the outline, the source of truth for anchors (§7.4.2).
+  const fm = findFrontmatter(text);
+  const heads = outlineFromBlocks(splitBlocks(text));
+  return fm ? heads.filter((h) => h.line > fm.endLine + 1) : heads;
 }
 
 /**

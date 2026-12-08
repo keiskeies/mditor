@@ -9,6 +9,7 @@
  * This module wraps the picker API into the MBridge surface:
  *   - openFolder()     → directory picker
  *   - openMarkdownFile() → file picker with .md/.txt filter
+ *   - openImageFile()  → file picker with image filter (《03》 R-07)
  *   - saveAs()         → save-location picker
  *
  * All paths returned are file:// URIs that @ohos.file.fs can
@@ -23,6 +24,15 @@ const TAG = 'MDitorSAF';
 
 /** Markdown / text file extensions recognized by MDitor. */
 const MD_EXTENSIONS = ['.md', '.markdown', '.mdown', '.mdx', '.txt'];
+
+/**
+ * Image kinds the 插入图片 picker offers (《03》 R-07). This mirrors the
+ * IMAGE_EXTENSIONS constant in src/editor/imagePasteModel.ts by hand — exactly
+ * the way MD_EXTENSIONS mirrors the Tauri MD_FILTERS — because the page and the
+ * host share no build. avif stays out (the paste pipeline refuses it); bmp
+ * stays in (the pipeline accepts it).
+ */
+const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg'];
 
 /**
  * Open a folder via the system document picker.
@@ -63,6 +73,29 @@ export async function pickMarkdownFile(context: common.UIAbilityContext): Promis
     return result[0];
   } catch (e) {
     hilog.error(DOMAIN, TAG, 'pickMarkdownFile failed: %{public}s', JSON.stringify(e));
+    return null;
+  }
+}
+
+/**
+ * Open a single image file via the system document picker (《03》 R-07).
+ * Returns the selected file URI, or null if the user cancels.
+ */
+export async function pickImageFile(context: common.UIAbilityContext): Promise<string | null> {
+  try {
+    const docPicker = new picker.DocumentPicker(context);
+    const result = await docPicker.select({
+      maxSelectNumber: 1,
+      newFilePicker: true,
+      filter: new picker.DocumentPickerFilter({
+        fileSuffixes: IMAGE_EXTENSIONS,
+      }),
+    });
+    if (result.length === 0) return null;
+    hilog.info(DOMAIN, TAG, 'pickImageFile: %{public}s', result[0]);
+    return result[0];
+  } catch (e) {
+    hilog.error(DOMAIN, TAG, 'pickImageFile failed: %{public}s', JSON.stringify(e));
     return null;
   }
 }

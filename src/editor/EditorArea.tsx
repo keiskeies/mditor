@@ -19,7 +19,8 @@ import { createEditorOutlineFollow, type OutlineFollowHandle } from "./outlineFo
 import { bridge } from "../bridge/index.js";
 import { measureDoc } from "../app/docLength.js";
 import { useConflict } from "../fs/conflict.js";
-import { openFile } from "../fs/docs.js";
+import { reloadFromDisk as fsReloadFromDisk } from "../fs/docs.js";
+import { scheduleDraftWrite } from "../fs/drafts.js";
 import { t } from "../i18n/index.js";
 import {
   publishOutline,
@@ -125,6 +126,11 @@ export function EditorArea() {
         const text = editorSessions.getText(tabId);
         setDocText(text);
         setLength(measureDoc(text));
+        // 《03》 R-01: the draft snapshot rides the *same* doc-change callback —
+        // a second change listener would be a second source of truth for "the
+        // buffer moved". The model itself filters to dirty untitled tabs, so for
+        // a file tab this is one debounced no-op write at most.
+        scheduleDraftWrite();
       },
       onCursor: (line, col) => setCursor(line, col),
     });
@@ -276,11 +282,10 @@ export function EditorArea() {
   const split = mode === "split";
   const ratio = Math.min(0.8, Math.max(0.2, settings.splitRatio));
 
-  const reloadFromDisk = async () => {
-    const r = await openFile(tab.path!, { forceReload: true });
-    if (r.ok) useUi.getState().toast({ kind: "success", msg: t("toast.reloaded", { name: tab.name }) });
-    useConflict.getState().clear(tab.id);
-  };
+  // 《03》 R-15: same command the palette/menu now exposes — the banner's button is
+  // an explicit answer to 「which version do you want」, so it may reload a dirty
+  // buffer; the gated command path may not (see `reloadFromDisk` in fs/docs.ts).
+  const reloadFromDisk = () => fsReloadFromDisk(tab.id);
 
   // FR-file-09 compare (M9 slice 4): read the disk version and hand both texts to
   // the diff panel. The local buffer is the live session text; the disk text is

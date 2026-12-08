@@ -84,11 +84,22 @@ export function readFileSync(path: string): ReadFileResult {
       hadBom = true;
       text = text.slice(1);
     }
+    // The dominance rule is `read_file_impl`'s (fs.rs:310-315), and it must stay that
+    // way: the status bar's 编码 cell prints this number, so a mixed file that resolves
+    // CRLF on the desktop and LF here would be a readout that changes with the OS.
+    // `lfCount` therefore counts *all* newlines (CRs included), which is what makes the
+    // comparison `crlf * 2 >= lfCount` rather than `crlf > loneLf` — the two differ
+    // exactly on an even 50/50 mix, where Rust answers CRLF.
     const crlfCount = (text.match(/\r\n/g) || []).length;
-    const lfCount = (text.match(/\n/g) || []).length - crlfCount;
-    if (crlfCount > lfCount) eol = 'crlf';
+    const lfCount = (text.match(/\n/g) || []).length;
+    if (crlfCount > 0 && crlfCount * 2 >= lfCount) eol = 'crlf';
 
-    return { text, mtimeMs, size, eol, hadBom };
+    // Hand the editor a canonical LF buffer, like the other two hosts: the page treats
+    // `readFile().text` as LF everywhere (search, replace and the conflict diff all
+    // assume it), and `writeFileSync` re-adds the CRs. Returning raw CRLF made a
+    // save-and-reload on a CRLF document double every `\r`, because the write path
+    // converted newlines that were already converted.
+    return { text: text.replace(/\r\n/g, '\n'), mtimeMs, size, eol, hadBom };
   } catch (e) {
     hilog.error(DOMAIN, TAG, 'readFileSync failed: %{public}s', JSON.stringify(e));
     throw new Error(`readFile: ${JSON.stringify(e)}`);

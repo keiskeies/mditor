@@ -1,11 +1,16 @@
 /**
- * §4.2 statusbar contract, right end: 行列 / 字数 / 语言 / 模式 / 缩放.
+ * §4.2 statusbar contract, right end: 行列 / 字数 / 编码 / 语言 / 模式 / 缩放.
  *
  * B55 closed the last two missing cells. Both must be *readouts*, not
  * decoration: they display state the app can already change by keyboard, so a
  * user can confirm a chord landed without reading the settings file. The zoom
  * cell is additionally clickable and performs Ctrl+Alt+0 (reset), which is what
  * keeps it from being a dead affordance (FR-nav-06).
+ *
+ * 编码 was added by 《03》 R-14 / 裁决 53 for the same reason the zoom cell exists:
+ * the app already detects the line ending and the BOM on read, so the reading is
+ * free — but FR-file-15 promises to *keep* it, and a promise with no readout is
+ * one the user cannot check.
  */
 import { describe, it, expect, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within, cleanup } from "@testing-library/react";
@@ -88,7 +93,7 @@ describe("§4.2 statusbar readouts", () => {
     await waitFor(() => expect(within(bar()).getByTestId("status-lang").textContent).toBe("Markdown"));
   });
 
-  it("the cell order on the right matches the contract (行列 / 字数 / 语言 / 模式 / 缩放)", async () => {
+  it("the cell order on the right matches the contract (行列 / 字数 / 编码 / 语言 / 模式 / 缩放)", async () => {
     render(<App />);
     await screen.findByTestId("app-shell");
     await openFile("/Root/a.md");
@@ -96,7 +101,7 @@ describe("§4.2 statusbar readouts", () => {
     const ids = Array.from(bar().querySelectorAll(".statusbar__right > *")).map((el) =>
       el.getAttribute("data-testid") ?? el.getAttribute("aria-label"),
     );
-    expect(ids).toEqual(["status-cursor", "status-words", "status-lang", "modeswitch", "status-zoom"]);
+    expect(ids).toEqual(["status-cursor", "status-words", "status-encoding", "status-lang", "modeswitch", "status-zoom"]);
   });
 
   it("the document-dependent cells disappear when no tab is open", async () => {
@@ -104,6 +109,8 @@ describe("§4.2 statusbar readouts", () => {
     await screen.findByTestId("app-shell");
     expect(within(bar()).queryByTestId("status-cursor")).not.toBeInTheDocument();
     expect(within(bar()).queryByTestId("status-lang")).not.toBeInTheDocument();
+    // 《03》 R-14: a readout about *this file's* bytes has nothing to say about no file
+    expect(within(bar()).queryByTestId("status-encoding")).not.toBeInTheDocument();
     // app-level readouts stay: mode switch and zoom describe the shell, not a doc
     expect(within(bar()).getByTestId("modeswitch")).toBeInTheDocument();
     expect(within(bar()).getByTestId("status-zoom")).toBeInTheDocument();

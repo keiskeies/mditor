@@ -11,7 +11,7 @@ import * as taskListsNs from "markdown-it-task-lists";
 import * as footnotesNs from "markdown-it-footnote";
 import hljs from "highlight.js/lib/common";
 
-import { splitBlocks, type Block, type BlockType } from "./blocks.js";
+import { splitBlocks, countFrontmatterKeys, hashSrc, type Block, type BlockType } from "./blocks.js";
 import { blockCache, type CachedBlock } from "./cache.js";
 import { sanitize } from "./safety.js";
 import { installPluginSafe } from "./pluginInterop.js";
@@ -23,6 +23,31 @@ import "katex/dist/katex.min.css";
 import "../theme/hljs.css";
 import "./preview.css";
 
+/**
+ * Every user-visible string the preview renders, injected from the outside.
+ *
+ * The preview subtree has ZERO i18n imports — the same renderer code backs the
+ * standalone HTML export, and a bundle edge from `preview` to `i18n` would drag
+ * the dictionary (and its store wiring) into the lazy preview chunk. So labels
+ * arrive here as plain data through `PreviewOptions`, built from `t()` at each
+ * call site (PreviewPane, export).
+ *
+ * `metaSummary` keeps the catalog's `{n}` placeholder instead of arriving
+ * pre-filled: the key count is a renderer-side fact, and a string-shaped label
+ * keeps `optionsKey`'s language fingerprint a cheap hash of plain values
+ * (a function-typed label cannot be fingerprinted without calling it per key).
+ */
+export interface PreviewLabels {
+  /** copy-button idle label (`preview.copyCode`) */
+  copy: string;
+  /** copy-button feedback label (`preview.copied`) */
+  copied: string;
+  /** collapsed-metadata summary, `{n}` = top-level key count (`preview.metaSummary`) */
+  metaSummary: string;
+  /** summary when the block has zero keys (`preview.metaEmpty`) */
+  metaEmpty: string;
+}
+
 export interface PreviewOptions {
   /** FR-pv-04: raw html off by default */
   rawHtml: boolean;
@@ -30,6 +55,8 @@ export interface PreviewOptions {
   renderMath: boolean;
   /** absolute dir of the doc, used to resolve relative images (FR-pv-03) */
   docDir?: string;
+  /** UI strings for chrome the renderer itself draws (copy button, metadata summary) */
+  labels?: PreviewLabels;
 }
 
 export interface RenderedBlock {
@@ -80,12 +107,35 @@ function fenceHtml(code: string, lang: string): string {
 }
 
 /**
- * Render-option stamp, used both for the markdown-it instance pool and as part
- * of the block cache key (§7.4.1). Same source + different options = different
- * markup, so the stamp must be part of every cache key.
+ * Stamp for the markdown-it *instance pool*: only the options that change what
+ * the parser itself must produce. Labels never reach the parser (they are folded
+ * into cache keys and post-render decoration, not into markdown-it output), so
+ * they must stay out of this stamp — otherwise every language switch would
+ * construct a whole new parser for no reason.
+ */
+function poolKey(o: PreviewOptions): string {
+  return `~o${o.rawHtml ? 1 : 0}${o.renderMath ? 1 : 0}`;
+}
+
+/**
+ * Render-option stamp for the block cache (§7.4.1). Same source + different
+ * options = different markup, so the stamp must be part of every cache key.
+ *
+ * When `labels` is present its content is folded in as well, and this is the
+ * mechanism that repaints language-dependent chrome on a live language switch:
+ * the labels change -> every block key changes -> the DOM patch treats every
+ * block as new -> the post-render decorations (copy buttons) re-run and the
+ * metadata summaries re-render with the new dictionary. Blocks rendered without
+ * labels (tests, callers that pass partial option objects) keep the pre-R-17
+ * stamp, so their cache identities are unchanged.
  */
 export function optionsKey(o: PreviewOptions): string {
-  return `~o${o.rawHtml ? 1 : 0}${o.renderMath ? 1 : 0}`;
+  const base = poolKey(o);
+  if (!o.labels) return base;
+  // hashSrc is the same content hash the blocks use for identity — deterministic,
+  // cheap, and it accepts the label bag as one concatenated string.
+  const L = o.labels;
+  return `${base}|L${hashSrc(`${L.copy}|${L.copied}|${L.metaSummary}|${L.metaEmpty}`)}`;
 }
 
 /**
@@ -96,7 +146,7 @@ export function optionsKey(o: PreviewOptions): string {
  * a missing plugin costs one feature, never the whole pane.
  */
 export function getMarkdownIt(o: PreviewOptions): MarkdownItInstance {
-  const key = optionsKey(o);
+  const key = poolKey(o);
   const hit = instances.get(key);
   if (hit) return hit;
 
@@ -266,9 +316,50 @@ function footnoteSection(plan: FootnotePlan, o: PreviewOptions): string {
 // block -> html, through the LRU cache
 // ---------------------------------------------------------------------------
 
+/**
+ * Fallback metadata labels, EN. The catalog (src/i18n) owns the real strings;
+ * this exists for the one caller shape that has no dictionary at hand — a
+ * consumer that passes `labels` for the copy button only, or a future standalone
+ * export bundle. EN is the deliberate choice: it is the i18n fallback language
+ * itself, and unlabeled chrome must never render raw i18n *keys*.
+ */
+const FALLBACK_META_SUMMARY = "Metadata · {n} entries";
+const FALLBACK_META_EMPTY = "Empty metadata";
+
+/**
+ * R-04: the frontmatter block as a collapsed metadata box.
+ *
+ * - native `<details>`/`<summary>`: keyboard-operable for free (the fallback
+ *   focus-visible ring from tokens.css applies), needs no script, and survives
+ *   DOMPurify (only `script`/`button`/`form`-class tags are on the FORBID list).
+ *   A `<button>` there is both forbidden by the sanitizer and the wrong element
+ *   semantically — `<summary>` *is* the disclosure control.
+ * - The body is the escaped YAML verbatim in a `<pre>`: metadata is data the
+ *   user authored; the preview must not interpret it, and `escapeText` keeps the
+ *   whole path inert before DOMPurify runs.
+ * - `{n}` is substituted here (not at the call site) because the top-level key
+ *   count is a renderer-side fact — see `countFrontmatterKeys` for the rule.
+ */
+function frontmatterHtml(b: Block, o: PreviewOptions): string {
+  const lines = b.src.split("\n");
+  // fences are stripped; a one-line block cannot be frontmatter (findFrontmatter
+  // guarantees open < close whenever this runs), so slice bounds are safe.
+  const body = lines.slice(1, -1).join("\n");
+  const n = countFrontmatterKeys(body);
+  const L = o.labels;
+  const template = L ? L.metaSummary : FALLBACK_META_SUMMARY;
+  const summary = n > 0 ? template.replace("{n}", String(n)) : (L ? L.metaEmpty : FALLBACK_META_EMPTY);
+  return (
+    `<details class="mditor-meta"><summary>${escapeText(summary)}</summary>` +
+    `<pre>${escapeText(b.src)}</pre></details>`
+  );
+}
+
 function renderBlock(b: Block, o: PreviewOptions, plan: FootnotePlan, labels: string[]): CachedBlock {
   let html: string;
-  if (b.type === "math" && o.renderMath) {
+  if (b.type === "frontmatter") {
+    html = frontmatterHtml(b, o);
+  } else if (b.type === "math" && o.renderMath) {
     html = renderMathBlock(b.src);
   } else if (b.type === "math") {
     // math disabled by setting: show the source verbatim (never a broken render)
@@ -502,22 +593,51 @@ export function localizeImages(root: Element, o: PreviewOptions, assetUrl: (p: s
   return n;
 }
 
-/** §7.4.3: hover copy button on code blocks */
-export function decorateCodeBlocks(root: Element, copyText: (text: string) => Promise<void> | void): number {
+/**
+ * §7.4.3: hover copy button on code blocks.
+ *
+ * R-17: the button text comes from injected `labels` (`preview.copyCode` /
+ * `preview.copied`), never from a hard-coded string — the preview subtree cannot
+ * import i18n (bundle rule, see PreviewLabels). The labels are read per call,
+ * and the pipeline calls this once per *touched* block; combined with the label
+ * fingerprint in `optionsKey`, a runtime language switch changes every block
+ * key, the patch rebuilds the blocks, and the buttons are re-created with the
+ * new dictionary without a page reload.
+ *
+ * The EN fallback strings match the i18n catalog's EN entries and cover the
+ * same label-less caller shape as the metadata fallbacks above.
+ */
+const FALLBACK_COPY = "Copy";
+const FALLBACK_COPIED = "Copied";
+/**
+ * How long the button shows its feedback label before reverting. 1200ms is the
+ * value this file has shipped since §7.4.3 introduced the button: long enough
+ * to read as confirmation, short enough to never look stuck. Exported so the
+ * 复原 timing is asserted against this number rather than a second copy of it.
+ */
+export const COPY_FEEDBACK_MS = 1200;
+
+export function decorateCodeBlocks(
+  root: Element,
+  copyText: (text: string) => Promise<void> | void,
+  labels?: Pick<PreviewLabels, "copy" | "copied">,
+): number {
+  const copy = labels?.copy ?? FALLBACK_COPY;
+  const copied = labels?.copied ?? FALLBACK_COPIED;
   let n = 0;
   for (const pre of root.querySelectorAll("pre.hljs")) {
     if (pre.querySelector(":scope > .mditor-copy")) continue;
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "mditor-copy";
-    btn.textContent = "Copy";
+    btn.textContent = copy;
     btn.setAttribute("data-copy", "");
     btn.addEventListener("click", (ev) => {
       ev.stopPropagation();
       const code = (pre.querySelector("code") ?? pre).textContent ?? "";
       void copyText(code);
-      btn.textContent = "Copied";
-      window.setTimeout(() => (btn.textContent = "Copy"), 1200);
+      btn.textContent = copied;
+      window.setTimeout(() => (btn.textContent = copy), COPY_FEEDBACK_MS);
     });
     pre.appendChild(btn);
     n++;

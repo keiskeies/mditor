@@ -41,12 +41,15 @@ describe("m11: HarmonyOS bridge honors the MBridge contract", () => {
   const methods = mbridgeMethods();
   const PAGE_LOCAL = ["onEvent"];
 
-  it("MBridge really declares 35 methods (regression canary on the extractor)", () => {
+  it("MBridge really declares 36 methods (regression canary on the extractor)", () => {
     expect(methods).toContain("appInfo");
     expect(methods).toContain("takePendingOpens");
     // F-18 added `readBinary`, the mirror of `writeBinary` (HTML export inlining).
     expect(methods).toContain("readBinary");
-    expect(methods.length).toBe(35);
+    // R-07 (《03》 插入图片) added `openImageFile`, the mirror of `openMarkdownFile`
+    // (35 -> 36): every host implements it, so the canary must count it.
+    expect(methods).toContain("openImageFile");
+    expect(methods.length).toBe(36);
   });
 
   it("the ETS BRIDGE_METHODS list covers every non-page-local MBridge method", () => {

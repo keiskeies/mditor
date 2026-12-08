@@ -245,6 +245,9 @@ const GLOBAL_ROW_ORDER: string[] = [
   "file.saveAll",
   "tab.close",
   "window.close",
+  // 《03》 R-06: sits by the two rows that *lose* a tab, which is where a reader
+  // looks for the way to get one back (appendix A order follows suit).
+  "tab.reopen",
   "tab.next",
   "tab.prev",
   "view.commandPalette",
@@ -283,6 +286,7 @@ const GLOBAL_INPUT_SAFE: ReadonlySet<string> = new Set([
   "Shift+F3",
   "Mod+W",
   "Mod+Shift+W",
+  "Mod+Shift+T",
   "Mod+N",
   "Mod+O",
   "Mod+S",
@@ -310,6 +314,7 @@ const GLOBAL_INPUT_SAFE: ReadonlySet<string> = new Set([
 const GLOBAL_NOTE_KEYS: Record<string, string> = {
   "tab.close": "keymap.note.tabClose",
   "window.close": "keymap.note.windowClose",
+  "tab.reopen": "keymap.note.reopenClosed",
   "view.gotoHeading": "keymap.note.gotoHeading",
   "view.wordWrap": "keymap.note.wordWrap",
   "view.zoomIn": "keymap.note.zoomIn",

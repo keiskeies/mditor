@@ -19,6 +19,7 @@ export type BlockType =
   | "hr"
   | "math"
   | "fndef"
+  | "frontmatter"
   | "blank";
 
 export interface Block {
@@ -47,6 +48,73 @@ const RE_MATH_ONE_LINE = /^ {0,3}\$\$.*\$\$/;
 const RE_FDEF = /^ {0,3}\[\^[^\]]+\]:/;
 const RE_TASK = /^ {0,3}([-*+]|\d{1,9}[.)])\s+\[[ xX]\]/;
 
+// --- frontmatter (R-04) ------------------------------------------------------
+// Opening fence: the *very first* line, exactly `---` (trailing whitespace, and
+// therefore the CR of a CRLF document, is absorbed by `\s*$`).
+const RE_FM_OPEN = /^---\s*$/;
+// Closing fence: a *later* line that is exactly `---` or `...` (the YAML spec
+// allows both terminators). Leading spaces are deliberately NOT allowed — an
+// indented `---` inside the block is content, not a terminator.
+const RE_FM_CLOSE = /^(---|\.\.\.)\s*$/;
+// Top-level YAML mapping key: indent-0 `name:`. Comments (`#`), blank lines,
+// indented (nested) keys and list items (`- x`) do not match, so the count is
+// "what a reader sees as the document's metadata fields", not "all keys".
+const RE_FM_KEY = /^[A-Za-z_][A-Za-z0-9_.-]*:/;
+
+/**
+ * Locate a YAML frontmatter block at the top of the document.
+ *
+ * Decision table (recorded here because the preview renderer, the outline, the
+ * live-editor decorations and the HTML export all share this one rule):
+ *
+ * - Opener: ONLY the first line of the document (`---`, trailing whitespace ok).
+ *   A `---` anywhere else stays an `<hr>` / setext underline — every existing
+ *   `hr` fixture keeps working.
+ * - Closer: any LATER line that is exactly `---` or `...`. The closer may equal
+ *   the opener (`---\n---`) — that is empty frontmatter with 0 keys.
+ * - Unclosed fence: NOT frontmatter. The document renders normally and the
+ *   leading `---` remains an `<hr>`. Rationale: swallowing the rest of the file
+ *   into a collapsed box on a typo'd/missing terminator destroys the user's
+ *   editing surface; a stray `<hr>` is the harmless failure mode. (Same
+ *   philosophy as the unclosed-``` fence handling below, which never rewrites
+ *   subsequent blocks.)
+ * - CRLF: handled at the regex level (`\s*$` absorbs `\r`), so callers may pass
+ *   raw CRLF text or LF-normalized text.
+ *
+ * Returns the inclusive 0-based line range `[open, close]`, or null.
+ *
+ * `findFrontmatterLines` is the same rule over a line accessor so editor-side
+ * callers can scan a CodeMirror `Text` without slicing the whole document.
+ */
+export function findFrontmatterLines(read: (i: number) => string, count: number): { startLine: number; endLine: number } | null {
+  if (count < 2 || !RE_FM_OPEN.test(read(0))) return null;
+  for (let j = 1; j < count; j++) {
+    if (RE_FM_CLOSE.test(read(j))) return { startLine: 0, endLine: j };
+  }
+  return null;
+}
+
+export function findFrontmatter(text: string): { startLine: number; endLine: number } | null {
+  if (!text) return null;
+  const lines = text.split("\n");
+  return findFrontmatterLines((i) => lines[i]!, lines.length);
+}
+
+/**
+ * Count top-level metadata keys in a frontmatter block body (the lines between
+ * the fences). A "key" is an indent-0 `name:` mapping line — see RE_FM_KEY for
+ * what that deliberately excludes (nested keys, list items, comments, blanks).
+ * The fences themselves are not counted.
+ */
+export function countFrontmatterKeys(body: string): number {
+  let n = 0;
+  for (const line of body.split("\n")) {
+    if (RE_FM_KEY.test(line)) n++;
+  }
+  return n;
+}
+
+
 /** fnv-1a 32bit, base36 — stable enough for content-addressed block caching */
 export function hashSrc(src: string): string {
   let h = 0x811c9dc5;
@@ -72,6 +140,17 @@ export function splitBlocks(text: string): Block[] {
     const src = lines.slice(start, end + 1).join("\n");
     blocks.push({ startLine: start + 1, endLine: end + 1, type, src, hash: hashSrc(src) });
   };
+
+  // Frontmatter is a document-top-only construct (see findFrontmatter for the
+  // full rule), so it is resolved before the generic scanner runs. The block
+  // keeps its raw source — the renderer escapes it verbatim into a
+  // <details class="mditor-meta"> box instead of letting markdown-it turn the
+  // first line into a setext heading and the terminator into an <hr>.
+  const fm = findFrontmatter(text);
+  if (fm) {
+    push(fm.startLine, fm.endLine, "frontmatter");
+    i = fm.endLine + 1;
+  }
 
   while (i < lines.length) {
     const line = lines[i]!;

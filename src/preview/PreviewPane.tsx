@@ -24,7 +24,7 @@ import { useUi, useOutline } from "../app/stores.js";
 import { commands, runCommand } from "../app/commands.js";
 import { useElementWidth } from "../app/breakpoints.js";
 import { editorSessions } from "../editor/sessions.js";
-import { t } from "../i18n/index.js";
+import { t, uiLangListeners } from "../i18n/index.js";
 import { dirname, joinPath } from "../fs/pathUtil.js";
 import { openFile, openFailureIsReported } from "../fs/docs.js";
 import { Icon } from "../panels/icons.js";
@@ -35,6 +35,7 @@ import {
   previewPipeline,
   VIRTUAL_THRESHOLD_CHARS,
   type PipelineStats,
+  type PreviewLabels,
   type VirtualWindow,
 } from "./pipeline.js";
 import { visibleLineWindow, viewportLines, windowNeedsUpdate } from "./visibleLines.js";
@@ -92,7 +93,37 @@ export function PreviewPane({ tabId, docPath, text, view }: PreviewPaneProps) {
   const remeasureRef = useRef<(() => void) | null>(null);
   const settings = useSettings((s) => s.settings);
   const patchSettings = useSettings((s) => s.patch);
-  const opts = useMemo(() => previewOptionsFor(settings, docPath), [settings, docPath]);
+  /**
+   * R-17 / R-04: the preview core renders no localized string itself — labels are
+   * injected through `PreviewOptions` (bundle rule: `preview` never imports the
+   * dictionary into the pure render modules; this component already sits on the
+   * i18n edge). `uiLangListeners` is the i18n module's own change-notification
+   * set (`setLang` fires it), so a language switch bumps the tick, rebuilds the
+   * label bag, gives `opts` a new identity, and the `[text, opts]` render effect
+   * below re-runs the pipeline — whose label fingerprint in the cache key makes
+   * every block "touched", repainting copy buttons and metadata summaries
+   * without a reload.
+   */
+  const [langTick, setLangTick] = useState(0);
+  useEffect(() => {
+    const bump = (): void => setLangTick((n) => n + 1);
+    uiLangListeners.add(bump);
+    return () => {
+      uiLangListeners.delete(bump);
+    };
+  }, []);
+  const labels = useMemo<PreviewLabels>(
+    () => ({
+      copy: t("preview.copyCode"),
+      copied: t("preview.copied"),
+      metaSummary: t("preview.metaSummary"),
+      metaEmpty: t("preview.metaEmpty"),
+    }),
+    // langTick is the language signal; `t` reads the live module-level lang.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [langTick],
+  );
+  const opts = useMemo(() => previewOptionsFor(settings, docPath, labels), [settings, docPath, labels]);
 
   const textRef = useRef(text);
   const optsRef = useRef(opts);

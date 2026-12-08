@@ -110,6 +110,7 @@ describe("every quick panel kind renders a panel", () => {
   const PANELS: [QuickPanelKind, string][] = [
     ["cmd", "cmd-palette"],
     ["file", "quick-open"],
+    ["folder", "quick-folder"],
     ["line", "goto-line"],
     ["heading", "goto-heading"],
     ["settings", "settings"], // M8 FR-set-01
@@ -304,11 +305,15 @@ describe("every overlay panel consumes the keys it handles", () => {
    * file (proved by Ctrl+S + diffing the on-disk sha1 against the baseline).
    *
    * `dispatchEvent()` returns false once preventDefault() has been called, so this
-   * asserts the contract directly for all four panels.
+   * asserts the contract directly for every panel input. The four list panels share
+   * `panels/quickPicker.tsx`, so their four keys are one implementation — but they are
+   * still enumerated per panel, because a panel that later drops out of the shared
+   * component must fail here rather than lose its coverage silently.
    */
   const PANELS: Array<[QuickPanelKind, string, string[]]> = [
     ["cmd", "cmd-input", ["Enter", "Escape", "ArrowUp", "ArrowDown"]],
     ["file", "quick-open-input", ["Enter", "Escape", "ArrowUp", "ArrowDown"]],
+    ["folder", "quick-folder-input", ["Enter", "Escape", "ArrowUp", "ArrowDown"]],
     ["line", "goto-line-input", ["Enter", "Escape"]],
     ["heading", "goto-heading-input", ["Enter", "Escape", "ArrowUp", "ArrowDown"]],
   ];

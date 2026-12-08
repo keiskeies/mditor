@@ -27,7 +27,7 @@ import { bridge } from "../bridge/index.js";
 import { t } from "../i18n/index.js";
 import { useTabs, useUi } from "../app/stores.js";
 import { editorSessions } from "./sessions.js";
-import { openFile, pushRecentFolder, useWorkspace } from "../fs/docs.js";
+import { openFile, openFolderWorkspace, useWorkspace } from "../fs/docs.js";
 import { quickOpenExtensions } from "../fs/quickOpen.js";
 import { basename, joinPath } from "../fs/pathUtil.js";
 import { dropLinkFor, isExternalFileDrop, isImagePath, isInternalTextDrag, isTabDrag } from "./frEd11Model.js";
@@ -241,10 +241,10 @@ async function handleFileDrop(e: DragEvent, p: DropPayload): Promise<void> {
 
   const dir = files.find((f) => f.isDir);
   if (dir) {
-    await bridge().addRoot(dir.path).catch(() => undefined);
-    useWorkspace.getState().setRoot(dir.path);
-    void pushRecentFolder(dir.path);
-    ui.toast({ kind: "success", msg: t("toast.dropFolder", { name: basename(dir.path) }) });
+    // One sequence for all three 「open a folder we know the path to」 surfaces
+    // (`fs/docs.ts`), including the `addRoot`-before-`setRoot` order that keeps the tree
+    // from rendering against a root the bridge has not authorised yet.
+    await openFolderWorkspace(dir.path);
     return;
   }
 

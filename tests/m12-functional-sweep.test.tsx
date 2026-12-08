@@ -29,6 +29,8 @@ import { checkExternalChanges } from "../src/fs/externalChanges";
 
 const DOC = "# Alpha\n\nsome *bold* text here\n\n- [ ] one\n- [x] two\n\n## Beta head\n\ntrailing   \n";
 const WELCOME = "# Welcome\n\nwelcome to MDitor\n";
+/** The smallest thing that is a PNG to `readBinary` (8 bytes, header only). */
+const PNG_B64 = "iVBORw0KGgo=";
 
 function docText(tabId: string): string {
   return editorSessions.getText(tabId);
@@ -46,6 +48,12 @@ async function freshBridge() {
       "notes.txt": "plain note\n",
       "welcome.md": WELCOME,
     },
+    // The web bridge's fake pickers hand back a fixed path (`welcome.md` above is
+    // `openMarkdownFile`'s), so the matrix's `edit.insertImage` would otherwise read
+    // a path nobody put there and report 「文件不存在」. The fixture owns the bytes —
+    // the bridge must not auto-seed, because m0 pins `listDir("/Root")` to exactly
+    // this seed and a picker that invents files would pass for the wrong reason.
+    seedBinary: { "picked.png": PNG_B64 },
   });
   setBridge(b);
   await b.createDir("/Root/docs");
@@ -180,10 +188,11 @@ describe("menu bar completeness (FR-ui-01)", () => {
     const menuCmds = new Set<string>();
     for (const m of MENUS) for (const it of m.items) if (it.command) menuCmds.add(it.command);
     for (const c of commands.list()) {
-      // tab.next/prev, search.run/cancel, view.exportHtml/printDoc live in the
-      // palette / keymap / preview toolbar rather than a menu row — designed surface
-      const paletteReachable =
-        c.id.startsWith("search.") || c.id.startsWith("tab.") || c.id === "view.exportHtml" || c.id === "view.printDoc";
+      // tab.next/prev and search.run/cancel live in the palette / keymap rather than a
+      // menu row — designed surface. `view.exportHtml` / `view.printDoc` used to be in
+      // that list; 《03》 R-03 gave them 文件 menu rows, so they are no longer exempt and
+      // dropping the exemption is what keeps this guard honest as the menu grows.
+      const paletteReachable = c.id.startsWith("search.") || c.id.startsWith("tab.");
       expect(menuCmds.has(c.id) || paletteReachable, `reachable: ${c.id}`).toBe(true);
     }
   });
@@ -317,7 +326,7 @@ for (const mode of ["source", "split", "live"] as const) {
   });
 }
 
-const OVERLAYS = ["cmd-palette", "quick-open", "goto-line", "goto-heading", "settings"] as const;
+const OVERLAYS = ["cmd-palette", "quick-open", "quick-folder", "goto-line", "goto-heading", "settings"] as const;
 
 /**
  * Close whatever overlay a command just opened, through its own close UI.
@@ -333,6 +342,7 @@ async function closeOverlays(): Promise<void> {
   }
   for (const [panel, input] of [
     ["cmd-palette", "cmd-input"],
+    ["quick-folder", "quick-folder-input"],
     ["goto-line", "goto-line-input"],
     ["goto-heading", "goto-heading-input"],
   ] as const) {
@@ -927,7 +937,16 @@ describe("overlay panels (FR-nav-03, §7.1)", () => {
 
   it("Esc closes every overlay and leaves the editor mounted", async () => {
     await mountWithDoc();
-    for (const cmd of ["view.commandPalette", "view.quickOpen", "view.gotoLine", "view.gotoHeading", "view.settings"]) {
+    for (const cmd of [
+      "view.commandPalette",
+      "view.quickOpen",
+      // 《03》 R-08: a command whose only job is to open an overlay belongs in this sweep —
+      // it is exactly the shape that used to ship as a dead menu row.
+      "file.openRecentFolder",
+      "view.gotoLine",
+      "view.gotoHeading",
+      "view.settings",
+    ]) {
       await runCommand(cmd);
       await waitFor(() =>
         expect(

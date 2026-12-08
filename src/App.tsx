@@ -17,6 +17,7 @@ import {
   lastExternallyOpenedPath,
   seedRecentFromSession,
 } from "./fs/docs";
+import { restoreDrafts } from "./fs/draftsRestore";
 import { pushWindowTitle } from "./fs/dirtyGuard";
 import { registerExportCommands } from "./fs/exportHtml";
 import { setTreeExtensionsProvider, useTree } from "./fs/tree";
@@ -32,6 +33,7 @@ import { StatusBar, Toasts } from "./panels/statusbar";
 import { Welcome } from "./panels/welcome";
 import { CommandPalette } from "./panels/commandPalette";
 import { QuickOpen } from "./panels/quickOpen";
+import { QuickFolder } from "./panels/quickFolder";
 import { GotoHeading, GotoLine } from "./panels/gotoPanels";
 import { DirtyDialog } from "./panels/dirtyDialog";
 import { SettingsPanel } from "./panels/settings";
@@ -112,6 +114,14 @@ function registerViewCommands(): void {
   commands.register({ id: "view.typewriterMode", titleKey: "cmd.typewriterMode", run: () => {
     const s = useSettings.getState().settings;
     useSettings.getState().patch({ typewriterMode: !s.typewriterMode });
+  } });
+  // 《03》 R-15: the label and the setting existed (Settings→预览 and the preview
+  // toolbar's 「跟随滚动」) but the command did not, so the palette could not reach
+  // it. Like the other three above it is a preference toggle: no document required,
+  // because the choice is remembered for the next time a preview exists.
+  commands.register({ id: "view.togglePreviewFollow", titleKey: "cmd.togglePreviewFollow", run: () => {
+    const s = useSettings.getState().settings;
+    useSettings.getState().patch({ previewFollow: !s.previewFollow });
   } });
   commands.register({ id: "tab.next", titleKey: "cmd.nextTab", run: () => cycleTab(1) });
   commands.register({ id: "tab.prev", titleKey: "cmd.prevTab", run: () => cycleTab(-1) });
@@ -317,7 +327,12 @@ export function App() {
 
   useEffect(() => {
     if (!loaded) return;
-    void restoreSession();
+    // 《03》 R-01: drafts land after the session, so session files keep their
+    // tabs (and their slot budget under FR-file-03) first, and a draft whose id
+    // collides with a just-restored tab is detected by `mergeOnRestore`.
+    // Sequenced through the promise instead of a second effect: the two restores
+    // share one ordering requirement and one `loaded` gate.
+    void restoreSession().then(() => restoreDrafts());
   }, [loaded]);
 
   return (
@@ -347,6 +362,7 @@ export function App() {
       <MobileFormatBar />
       <CommandPalette />
       <QuickOpen />
+      <QuickFolder />
       <GotoLine />
       <GotoHeading />
       <DirtyDialog />

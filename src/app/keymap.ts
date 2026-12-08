@@ -22,6 +22,12 @@ export const SUBLIME_BINDINGS: KeyBinding[] = [
   // appendix A: 关闭窗口 Ctrl+Shift+W (the command itself runs the FR-file-08
   // dirty guard before asking the host to close the window).
   { accelerator: "Mod+Shift+W", command: "window.close" },
+  // 《03》 R-06 恢复关闭的标签 (added to 附录 A with this finding): the tab the user
+  // just lost is the one they want back, so the stack is walked LIFO. Not a
+  // browser accelerator once AreBrowserAcceleratorKeysEnabled is off, and it can
+  // never be text input, so it also joins INPUT_SAFE below (the caret sits in the
+  // editor exactly when a mis-close is noticed).
+  { accelerator: "Mod+Shift+T", command: "tab.reopen" },
   { accelerator: "Mod+Tab", command: "tab.next" },
   { accelerator: "Mod+Shift+Tab", command: "tab.prev" },
   // appendix A lists Ctrl+PgUp/PgDn as equivalents for tab cycling
@@ -128,7 +134,7 @@ function isEditableTarget(t: EventTarget | null): boolean {
 // the editor precisely when the user wants the text bigger/smaller, so the
 // whitelist must carry them or Ctrl+= is a silent no-op everywhere except the
 // menus. None of these can ever be text input (all are Ctrl-chords).
-export const INPUT_SAFE: ReadonlySet<string> = new Set(["Mod+Shift+P", "Mod+P", "Mod+Shift+F", "Mod+F", "Mod+H", "F3", "Shift+F3", "Mod+W", "Mod+Shift+W", "Mod+N", "Mod+O", "Mod+S", "Mod+Shift+S", "Mod+B", "Mod+G", "Mod+R", "Mod+Alt+0", "Mod+Alt+1", "Mod+Alt+2", "Mod+Alt+3", "Mod+Tab", "Mod+Shift+Tab", "Mod+PageUp", "Mod+PageDown", "Alt+Z", "F11", "Mod+=", "Mod+Shift+=", "Mod+-", "Mod+Numpad0"]);
+export const INPUT_SAFE: ReadonlySet<string> = new Set(["Mod+Shift+P", "Mod+P", "Mod+Shift+F", "Mod+F", "Mod+H", "F3", "Shift+F3", "Mod+W", "Mod+Shift+W", "Mod+Shift+T", "Mod+N", "Mod+O", "Mod+S", "Mod+Shift+S", "Mod+B", "Mod+G", "Mod+R", "Mod+Alt+0", "Mod+Alt+1", "Mod+Alt+2", "Mod+Alt+3", "Mod+Tab", "Mod+Shift+Tab", "Mod+PageUp", "Mod+PageDown", "Alt+Z", "F11", "Mod+=", "Mod+Shift+=", "Mod+-", "Mod+Numpad0"]);
 
 export function attachGlobalKeymap(getBindings: () => KeyBinding[]): () => void {
   liveBindings = getBindings;

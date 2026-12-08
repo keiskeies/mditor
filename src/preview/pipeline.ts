@@ -14,6 +14,7 @@ import {
   localizeImages,
   decorateCodeBlocks,
   decorateTables,
+  type PreviewLabels,
   type PreviewOptions,
   type RenderedBlock,
 } from "./renderer.js";
@@ -21,7 +22,7 @@ import { patchBlocks, type PatchStats } from "./dompatch.js";
 import { useOutline } from "../app/stores.js";
 import { bridge } from "../bridge/index.js";
 
-export type { PreviewOptions };
+export type { PreviewLabels, PreviewOptions };
 
 export const DEBOUNCE_MS = 120;
 export const FRAME_BUDGET_MS = 8;
@@ -196,7 +197,10 @@ export class PreviewPipeline {
     const o = { ...opts, docDir: this.docDir || opts.docDir };
     for (const el of stats.touched) {
       localizeImages(el, o, (p) => bridge().assetUrl(p));
-      decorateCodeBlocks(el, (text) => void bridge().copyText(text));
+      // R-17: labels ride the options object so the copy button is painted in the
+      // UI language; a label change re-keys every block, so "touched" covers the
+      // whole document exactly on a language switch.
+      decorateCodeBlocks(el, (text) => void bridge().copyText(text), opts.labels);
       decorateTables(el);
     }
     return stats;

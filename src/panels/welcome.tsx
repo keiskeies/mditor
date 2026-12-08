@@ -16,9 +16,10 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { bridge } from "../bridge/index.js";
+import { isVersionBadge } from "../app/aboutModel.js";
 import { runCommand } from "../app/commands.js";
 import { t, getLang } from "../i18n/index.js";
-import { openFile, useWorkspace } from "../fs/docs.js";
+import { openFile, openFolderWorkspace, useWorkspace } from "../fs/docs.js";
 import { basename, dirname } from "../fs/pathUtil.js";
 import { useSettings } from "../app/settings.js";
 import { useUi, useTabs } from "../app/stores.js";
@@ -48,6 +49,7 @@ export function Welcome() {
   // until something else re-rendered it.
   useSettings((s) => s.settings.language);
   const files = useRecentDocs((s) => s.files);
+  const folders = useRecentDocs((s) => s.folders);
   const sidebarOpen = useUi((s) => s.sidebarOpen);
   const sidebarRevealed = useUi((s) => s.sidebarRevealed);
   const hasTabs = useTabs((s) => s.tabs.length > 0);
@@ -75,6 +77,11 @@ export function Welcome() {
   }, []);
 
   const recent = files.slice(0, WELCOME_RECENT_MAX);
+  // Same cap as the file段, not the store's `RECENT_FOLDERS_MAX`: one number answers 「how
+  // many rows does this column show」, and the two sections stay the same height as each
+  // other. The store may hold more than the page prints — that history is what the
+  // 「打开最近文件夹…」 picker lists in full.
+  const recentFolders = folders.slice(0, WELCOME_RECENT_MAX);
   const now = Date.now();
   const locale = getLang() === "en" ? "en" : "zh-CN";
 
@@ -89,7 +96,7 @@ export function Welcome() {
         <div className="welcome__lead">
           <div className="welcome__brand" data-testid="welcome-brand">
             <BrandMark />
-            {version && (
+            {isVersionBadge(version) && (
               <span className="welcome__ver" data-testid="welcome-version">
                 v{version}
               </span>
@@ -150,6 +157,38 @@ export function Welcome() {
               {t("welcome.drop.before")} <strong>{t("welcome.drop.strong")}</strong> {t("welcome.drop.after")}
             </span>
           </div>
+
+          {/* 《03》 R-08 · FR-file-10 「最近文件（≤15）与最近文件夹菜单」. The folder half of
+              the history was being written and never shown. Folders come *first*: reopening
+              a project is the stronger intent (it restores the tree, the search scope and
+              every path a link can resolve to), and the file list below is what you reach
+              once you have one. Unlike 「最近文件」, an empty folder section is simply absent
+              — 《02》 gives that list no empty-state copy, and inventing a headline for a
+              brand-new machine would explain a thing the user never wondered about. */}
+          {recentFolders.length > 0 && (
+            <section className="welcome__recent welcome__recent--folder" aria-labelledby="welcome-folder-h">
+              <h4 id="welcome-folder-h">{t("welcome.recentFolders")}</h4>
+              <ul className="welcome__recent-list" data-testid="welcome-folder">
+                {recentFolders.map((row) => (
+                  <li key={row.path}>
+                    <button
+                      className="welcome__file"
+                      title={row.path}
+                      /* Keyed by path, not basename: `C:\web\src` and `D:\game\src` is the
+                         normal case for a folder history, and a duplicated testid breaks
+                         `getByTestId` the way the 文件 list above never can. */
+                      data-testid={`welcome-folder-item-${row.path}`}
+                      onClick={() => void openFolderWorkspace(row.path)}
+                    >
+                      <Icon className="welcome__ico" kind="folder" />
+                      <span className="welcome__file-name">{basename(row.path)}</span>
+                      <span className="welcome__file-dir">{dirname(row.path)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <section className="welcome__recent" aria-labelledby="welcome-recent-h">
             <h4 id="welcome-recent-h">{t("welcome.recent")}</h4>

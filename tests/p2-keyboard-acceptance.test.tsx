@@ -60,18 +60,28 @@ function type(el: HTMLElement, key: string, mods: { ctrl?: boolean; shift?: bool
  * Query the palette and Enter the row it leaves. Enter is dispatched on the input
  * because that is where the focus actually is — the palette handles it in the
  * input's own `onKeyDown`, so a window-level Enter would prove nothing.
+ *
+ * Two things are asserted about the top row, not just that the command appears
+ * somewhere in the list: it must *be* the command the query named (Enter acts on
+ * `lines[sel]`, and every new query resets `idx` to 0, so the ranked-first row is
+ * the one that runs — `commandPalette.tsx`), and it must be enabled. A greyed top
+ * row would land here as 「按了没反应」, which is the FR-nav-06 failure this file
+ * exists to catch, so the enabled check is part of the assertion rather than an
+ * assumption. Uniqueness of the *hit count* is asserted at the call site below.
  */
 async function runViaPalette(query: string, cmd: string): Promise<void> {
   chord("P", { ctrl: true, shift: true });
   const input = await waitFor(() => screen.getByTestId("cmd-input") as HTMLInputElement);
   fireEvent.change(input, { target: { value: query } });
-  const list = await waitFor(() => {
+  const top = await waitFor(() => {
     const el = screen.getByTestId("cmd-list");
     if (!el.querySelector(`[data-cmd="${cmd}"]`)) throw new Error(`命令面板没有 "${query}" → ${cmd}`);
-    return el;
+    const first = el.querySelector(".quick__row");
+    if (!first) throw new Error(`"${query}" 零命中`);
+    return first;
   });
-  // 命中必须唯一：否则 Enter 落到哪一行取决于排序细节，验收就成了掷骰子。
-  expect(list.querySelectorAll(".quick__row"), `"${query}" 应只剩一行`).toHaveLength(1);
+  expect(top.getAttribute("data-cmd"), `"${query}" 的第一行就是回车要跑的那条`).toBe(cmd);
+  expect(top.getAttribute("data-enabled"), "回车目标不可用就是「按了没反应」").toBe("1");
   type(input, "Enter");
   await waitFor(() => expect(screen.queryByTestId("cmd-input")).toBeNull());
 }
@@ -233,10 +243,13 @@ describe("§5.7 键盘路径验收：不碰鼠标走完全流程", () => {
   it("面板查询各自唯一命中，Enter 的目标不含糊", async () => {
     render(<App />);
     await screen.findByTestId("app-shell");
-    for (const [query, cmd] of [
-      ["全部替换", "find.replaceAll"],
-      ["浅色", "view.themeToggle"],
-      ["设置", "view.settings"],
+    // 命中数与「第一行是哪条」一起断言：前者是「这条查询只说一件事」，后者是「回车落在
+    // 我说的那条」。「全部替换」必须只有一条——R-05 的命令刻意叫 全局替换（裁决 50 的
+    // 原名），因为任何「全部替换」的子序列都会连命中两条命令，那时回车就成了掷骰子。
+    for (const [query, cmd, hits] of [
+      ["全部替换", "find.replaceAll", 1],
+      ["浅色", "view.themeToggle", 1],
+      ["设置", "view.settings", 1],
     ] as const) {
       chord("P", { ctrl: true, shift: true });
       const input = await waitFor(() => screen.getByTestId("cmd-input") as HTMLInputElement);
@@ -246,7 +259,9 @@ describe("§5.7 键盘路径验收：不碰鼠标走完全流程", () => {
         if (!el.querySelector(`[data-cmd="${cmd}"]`)) throw new Error(`未命中 ${cmd}`);
         return el;
       });
-      expect(list.querySelectorAll(".quick__row"), `"${query}" 命中应唯一`).toHaveLength(1);
+      expect(list.querySelectorAll(".quick__row"), `"${query}" 命中数`).toHaveLength(hits);
+      const top = list.querySelector(".quick__row")!;
+      expect(top.getAttribute("data-cmd"), `"${query}" 的第一行`).toBe(cmd);
       fireEvent.keyDown(input, { key: "Escape" });
       await waitFor(() => expect(screen.queryByTestId("cmd-input")).toBeNull());
     }

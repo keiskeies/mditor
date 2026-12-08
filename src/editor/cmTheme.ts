@@ -49,6 +49,13 @@ export function fontTheme(fontSize: number, lineHeight: number, fontFamily?: str
       backgroundColor: "var(--bg-editor, #1b1e23)",
       color: "var(--editor-gutter-fg, #808c99)",
       border: "none",
+      // R-09 corollary (second-round doc §5.9): with 行号 off, this 2.2em floor is
+      // what keeps the text off the fold markers — the marker cell (one glyph plus
+      // its `padding: 0 2px` below) stays well inside 2.2em at every font size, so
+      // the gutter never glues itself to the text and no extra left-padding is
+      // needed for the no-line-number state. The doc floated 4px; it traces to no
+      // repo constant (the only 4px in tokens.css is `--radius-control`, a corner
+      // radius), so the existing floor is documented instead of a magic number.
       minWidth: "2.2em",
     },
     ".cm-lineNumbers .cm-gutterElement": { padding: "0 8px 0 12px" },

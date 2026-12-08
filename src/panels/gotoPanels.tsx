@@ -7,8 +7,10 @@
  * menu item closed the menu and *nothing at all happened* (`commands.run`
  * swallows unknown behaviour by design, §7.1). Found in the M4 exe smoke.
  *
- * Both pickers reuse the `.quick` shell so all four overlay panels share one
- * look and one keyboard model.
+ * Both pickers reuse the `.quick` shell so every overlay panel shares one look and one
+ * keyboard model. 前往标题 is a `QuickPicker` (shared combobox ARIA and consumed keys);
+ * 前往行号 is not — it has no result list, and a combobox that names no listbox would be a
+ * lie (`tests/p0-aria.test.tsx` pins that it claims none).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useOutline, useTabs, useUi } from "../app/stores.js";
@@ -16,9 +18,14 @@ import { gotoHeadingItem } from "../app/goto.js";
 import { editorSessions } from "../editor/sessions.js";
 import { t } from "../i18n/index.js";
 import { fuzzyMatch } from "../fs/fuzzy.js";
-import { Highlight } from "./commandPalette.js";
-import { QUICK_ROW_ID, quickActiveDescendant, quickRowId } from "./quickAria.js";
+import { QUICK_ROW_ID } from "./quickAria.js";
+import { QuickPicker, type QuickPickerRow } from "./quickPicker.js";
 
+/**
+ * Cap on the rendered rows: well past what the 360px list can show, so the panel scrolls
+ * instead of hiding matches behind a short cap, while a pathological 10k-heading document
+ * cannot make every keystroke rebuild thousands of rows.
+ */
 const MAX_ROWS = 50;
 
 export function GotoLine() {
@@ -98,15 +105,12 @@ export function GotoHeading() {
   const setQuickPanel = useUi((s) => s.setQuickPanel);
   const items = useOutline((s) => s.items);
   const [query, setQuery] = useState("");
-  const [idx, setIdx] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
   const open = kind === "heading";
 
+  // The panel unmounts when it closes, so the query has to be cleared here rather than by
+  // a mount effect: this component stays mounted the whole session.
   useEffect(() => {
-    if (!open) return;
-    setQuery("");
-    setIdx(0);
-    setTimeout(() => inputRef.current?.focus(), 0);
+    if (open) setQuery("");
   }, [open]);
 
   const hits = useMemo(() => {
@@ -121,78 +125,40 @@ export function GotoHeading() {
       .slice(0, MAX_ROWS);
   }, [items, query]);
 
-  useEffect(() => setIdx(0), [query]);
-
   if (!open) return null;
 
-  const pick = (anchorId: string, line: number): void => {
-    setQuickPanel(null);
-    gotoHeadingItem({ anchorId, line });
-  };
+  const rows: QuickPickerRow[] = hits.map((r) => ({
+    key: r.h.anchorId,
+    label: r.h.text,
+    indices: r.indices,
+    secondary: `L${r.h.line}`,
+    testid: `goto-heading-row-${r.h.anchorId}`,
+    // 14 is `.quick__row`'s own horizontal padding, so level 1 lines up with every other
+    // quick panel; 12 per level is the same step the file tree and the outline use.
+    style: { paddingLeft: 14 + (r.h.level - 1) * 12 },
+  }));
 
   return (
-    <div
-      className="quickmask"
-      data-testid="goto-heading"
-      onMouseDown={(e) => e.target === e.currentTarget && setQuickPanel(null)}
-    >
-      <div className="quick quick--heading">
-        <input
-          ref={inputRef}
-          className="quick__input"
-          placeholder={t("quick.headingPlaceholder")}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          // F-11 / §5.2: same combobox contract as the command palette (see quickAria.ts)
-          role="combobox"
-          aria-label={t("cmd.gotoHeading")}
-          aria-expanded="true"
-          aria-controls="goto-heading-list"
-          aria-autocomplete="list"
-          aria-activedescendant={quickActiveDescendant(QUICK_ROW_ID.heading, hits.length, idx)}
-          onKeyDown={(e) => {
-            // same default-action contract as goto-line; pick() focuses the
-            // editor, so an unconsumed Enter would type a newline into the doc
-            if (e.key === "Escape" || e.key === "Enter" || e.key === "ArrowUp" || e.key === "ArrowDown") {
-              e.preventDefault();
-            }
-            if (e.key === "Escape") setQuickPanel(null);
-            else if (e.key === "ArrowDown") setIdx((i) => Math.min(hits.length - 1, i + 1));
-            else if (e.key === "ArrowUp") setIdx((i) => Math.max(0, i - 1));
-            else if (e.key === "Enter") {
-              const h = hits[idx];
-              if (h) pick(h.h.anchorId, h.h.line);
-            }
-          }}
-          data-testid="goto-heading-input"
-        />
-        <ul className="quick__list" id="goto-heading-list" role="listbox" aria-label={t("quick.results.heading")}>
-          {hits.map((r, i) => (
-            // role=presentation so the option stays a direct child of the listbox
-            <li key={r.h.anchorId} role="presentation">
-              <button
-                role="option"
-                id={quickRowId(QUICK_ROW_ID.heading, i)}
-                aria-selected={i === idx}
-                tabIndex={-1}
-                className={"quick__row" + (i === idx ? " quick__row--on" : "")}
-                style={{ paddingLeft: 14 + (r.h.level - 1) * 12 }}
-                onMouseEnter={() => setIdx(i)}
-                onClick={() => pick(r.h.anchorId, r.h.line)}
-                data-testid={`goto-heading-row-${r.h.anchorId}`}
-              >
-                <Highlight text={r.h.text} indices={r.indices} />
-                <span className="quick__sub">L{r.h.line}</span>
-              </button>
-            </li>
-          ))}
-          {hits.length === 0 && (
-            <li className="quick__empty" role="presentation" data-testid="goto-heading-empty">
-              {items.length ? t("quick.headingEmpty") : t("quick.noHeadings")}
-            </li>
-          )}
-        </ul>
-      </div>
-    </div>
+    <QuickPicker
+      className="quick quick--heading"
+      rows={rows}
+      query={query}
+      onQueryChange={setQuery}
+      onClose={() => setQuickPanel(null)}
+      onPick={(row) => {
+        const hit = hits.find((x) => x.h.anchorId === row.key);
+        setQuickPanel(null);
+        if (hit) gotoHeadingItem({ anchorId: hit.h.anchorId, line: hit.h.line });
+      }}
+      placeholder={t("quick.headingPlaceholder")}
+      inputLabel={t("cmd.gotoHeading")}
+      listLabel={t("quick.results.heading")}
+      panelTestId="goto-heading"
+      inputTestId="goto-heading-input"
+      listId="goto-heading-list"
+      rowId={QUICK_ROW_ID.heading}
+      emptyTestId="goto-heading-empty"
+      empty={items.length ? t("quick.headingEmpty") : t("quick.noHeadings")}
+    />
   );
 }

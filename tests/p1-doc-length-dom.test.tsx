@@ -109,7 +109,7 @@ describe("F-12 statusbar: 中文显示字数", () => {
     const ids = Array.from(screen.getByTestId("statusbar").querySelectorAll(".statusbar__right > *")).map((el) =>
       el.getAttribute("data-testid") ?? el.getAttribute("aria-label"),
     );
-    expect(ids).toEqual(["status-cursor", "status-words", "status-lang", "modeswitch", "status-zoom"]);
+    expect(ids).toEqual(["status-cursor", "status-words", "status-encoding", "status-lang", "modeswitch", "status-zoom"]);
   });
 });
 
@@ -137,6 +137,7 @@ describe("§5.8 状态栏文件大小格（opt-in，默认不占常驻宽度）"
       "status-cursor",
       "status-words",
       "status-filesize",
+      "status-encoding",
       "status-lang",
       "modeswitch",
       "status-zoom",

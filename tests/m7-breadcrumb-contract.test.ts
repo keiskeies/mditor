@@ -155,7 +155,11 @@ describe("FR-nav-02 contract: design doc ↔ implementation", () => {
   it("§4.2 keeps the old status-bar promises while adding the chain", () => {
     // the chain goes into the left group *after* logo + path; nothing may be rewritten
     expect(statusRow).toContain("左：logo+路径面包屑");
-    expect(statusRow).toContain("右：行列/字数/语言/模式按钮/缩放");
+    // The right-hand order gained 编码 in 《03》 R-14 / 裁决 53 (a tier-2 cell between 字数
+    // and 语言). The point of this assertion is unchanged: adding the breadcrumb chain must
+    // not have cost the row anything it already promised, and it still promises every cell
+    // the component renders — check the list against `statusbar.tsx`, not against memory.
+    expect(statusRow).toContain("右：行列/字数/编码/语言/模式按钮/缩放");
     expect(statusRow).toContain("面包屑（v1.0.18，B62，FR-nav-02）");
     expect(statusRow).toContain("整条链不渲染");
     // DOM order is part of the contract: logo, path, chain

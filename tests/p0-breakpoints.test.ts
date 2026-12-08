@@ -87,26 +87,34 @@ describe("§5.5.1 thresholds are the numbers from the table", () => {
 describe("F-03: the statusbar shrinks by priority instead of disappearing", () => {
   it.each([1440, 1280, 1024])("%s px keeps every cell", (w) => {
     const c = statusCells(w);
-    expect(c).toEqual({ save: true, cursor: true, mode: true, words: true, lang: true, zoom: true });
+    expect(c).toEqual({
+      save: true,
+      cursor: true,
+      mode: true,
+      words: true,
+      encoding: true,
+      lang: true,
+      zoom: true,
+    });
     expect(statusTier(w)).toBe("full");
   });
 
-  it.each([1023, 900])("%s px keeps 字数/语言/缩放 (only the >1024 extras are tiered)", (w) => {
+  it.each([1023, 900])("%s px keeps 字数/编码/语言/缩放 (only the >1024 extras are tiered)", (w) => {
     const c = statusCells(w);
-    expect([c.words, c.lang, c.zoom]).toEqual([true, true, true]);
+    expect([c.words, c.encoding, c.lang, c.zoom]).toEqual([true, true, true, true]);
     expect(statusTier(w)).toBe("compact");
   });
 
-  it.each([899, 800, 760])("%s px drops 二级 (字数/语言), keeps 缩放", (w) => {
+  it.each([899, 800, 760])("%s px drops 二级 (字数/编码/语言), keeps 缩放", (w) => {
     const c = statusCells(w);
-    expect([c.words, c.lang]).toEqual([false, false]);
+    expect([c.words, c.encoding, c.lang]).toEqual([false, false, false]);
     expect(c.zoom).toBe(true);
   });
 
   it.each([759, 600, 560, 390])("%s px drops 三级 (缩放) too", (w) => {
     const c = statusCells(w);
     expect(c.zoom).toBe(false);
-    expect([c.words, c.lang]).toEqual([false, false]);
+    expect([c.words, c.encoding, c.lang]).toEqual([false, false, false]);
   });
 
   it("never drops 一级: 行列 and 模式切换 survive every width", () => {

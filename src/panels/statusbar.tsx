@@ -7,6 +7,7 @@ import { gotoHeadingItem } from "../app/goto.js";
 import { isMarkdownDoc } from "../fs/pathUtil.js";
 import { useConflict } from "../fs/conflict.js";
 import { statusCells, statusTier, useViewportWidth } from "../app/breakpoints";
+import { encodingLabel, encodingTooltip } from "../app/encodingLabel";
 import { groupThousands, primaryCount, formatFileSize, type DocLength } from "../app/docLength";
 import { formatClock, saveStateKey, saveStateOf } from "../app/saveState";
 import { BREADCRUMB_MAX_CRUMBS, crumbTitle, headingCrumb, trimCrumb, type HeadingCrumb } from "./breadcrumbModel.js";
@@ -26,7 +27,7 @@ const MODES: { id: ViewMode; key: string; cmd: string }[] = [
  * 缩放 / 行列, so a narrow window must not remove it — the old 600–1023px
  * `display:none` left those commands with no visible home. It shrinks by priority
  * instead, from the same functions the CSS tier attribute comes from:
- * 一级 保存状态 + 行列 + 模式切换 (never dropped), 二级 字数 + 语言 (<900),
+ * 一级 保存状态 + 行列 + 模式切换 (never dropped), 二级 字数 + 编码 + 语言 (<900),
  * 三级 缩放 (<760).
  */
 export function StatusBar() {
@@ -87,11 +88,24 @@ export function StatusBar() {
             {formatFileSize(length.bytes)}
           </span>
         )}
-        {/* §4.2 right end, in contract order: 行列 / 字数 / 语言 / 模式 / 缩放.
-            语言 = the document's syntax (Markdown vs plain text), a readout of
-            what the editor actually loaded — same indicator position as in an
-            IDE. 缩放 is the editor font size relative to the 14px default, i.e.
-            exactly what Ctrl+= / Ctrl+- change; clicking it runs Ctrl+Alt+0. */}
+        {/* §4.2 right end, in contract order: 行列 / 字数 / 编码 / 语言 / 模式 / 缩放.
+            编码 (《03》 R-14 / 裁决 53) prints the line ending and BOM the reader already
+            detected — FR-file-15 promises 「LF/CRLF 检测并保存时保持」, and a detection with
+            no readout is a promise the user cannot check. 语言 = the document's syntax
+            (Markdown vs plain text), a readout of what the editor actually loaded — same
+            indicator position as in an IDE. 缩放 is the editor font size relative to the
+            14px default, i.e. exactly what Ctrl+= / Ctrl+- change; clicking it runs
+            Ctrl+Alt+0. */}
+        {hasDoc && cells.encoding && activeTab && (
+          <span
+            className="statusbar__cell"
+            data-testid="status-encoding"
+            title={encodingTooltip(activeTab)}
+            aria-label={`${t("status.encoding")} ${encodingLabel(activeTab)}`}
+          >
+            {encodingLabel(activeTab)}
+          </span>
+        )}
         {hasDoc && cells.lang && (
           <span className="statusbar__cell" data-testid="status-lang">
             {t(isMarkdownDoc(activeTab?.path, fileExtensions) ? "lang.markdown" : "lang.plain")}
@@ -115,7 +129,7 @@ export function StatusBar() {
             </button>
           ))}
         </div>
-        {/* §4.2 statusbar: right end is 行列/字数/语言/模式/**缩放**. The readout is
+        {/* §4.2 statusbar: right end is 行列/字数/编码/语言/模式/**缩放**. The readout is
             the editor font size relative to the 14px default, i.e. what
             Ctrl+= / Ctrl+- / Ctrl+Alt+0 actually change, so clicking it resets.
             Dropped last (F-03 三级) because the chords still work without it. */}

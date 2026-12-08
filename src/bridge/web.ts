@@ -23,6 +23,46 @@ interface MemNode {
   bin?: string;
   dir?: boolean;
   mtimeMs: number;
+  /**
+   * 《03》 R-14: the encoding facts of this node's *bytes*, recorded beside the buffer
+   * rather than derived from it at read time. `text` is the canonical LF body the editor
+   * holds — the search index (`scanText`), `nodeSize` and every seeded fixture read it
+   * directly, so making it carry CRLF would change what a file *contains* in order to
+   * record how it is *written*. Rust keeps the same split: it detects, then hands back
+   * `raw.replace("\r\n","\n")` (`fs.rs:293-324`).
+   */
+  eol?: "lf" | "crlf";
+  bom?: boolean;
+}
+
+/**
+ * The BOM as a string, spelled from its code point for the reason stated in `splitEncoding`.
+ */
+const BOM_MARK = String.fromCodePoint(0xfeff);
+
+/**
+ * Split the bytes-shape of a stored document into the LF buffer plus the facts the
+ * desktop shell would report for the same bytes.
+ *
+ * The dominance rule is copied from `read_file_impl` (`fs.rs:310-315`) rather than
+ * reinvented: CRLF wins when it accounts for at least half of all newlines *and* there is
+ * at least one of them. A mixed file therefore resolves the same way in the exe and in
+ * the browser, which matters because this bridge is the reference implementation the
+ * Harmony shell is written against (module header).
+ */
+function splitEncoding(raw: string): { text: string; eol: "lf" | "crlf"; bom: boolean } {
+  // The BOM is matched by code point, never by a pasted character: U+FEFF is invisible in
+  // source, and a silently lost one degrades to startsWith("") — which then reports every
+  // document as BOM-prefixed. Rust runs the same test on bytes ([0xEF, 0xBB, 0xBF], fs.rs:294).
+  const bom = raw.charCodeAt(0) === 0xFEFF;
+  const body = bom ? raw.slice(1) : raw;
+  const crlf = body.match(/\r\n/g)?.length ?? 0;
+  const lfTotal = body.match(/\n/g)?.length ?? 0;
+  return {
+    text: body.replace(/\r\n/g, "\n"),
+    eol: crlf > 0 && crlf * 2 >= lfTotal ? "crlf" : "lf",
+    bom,
+  };
 }
 
 export interface WebBridgeOptions {
@@ -86,8 +126,12 @@ export function createWebBridge(opts: WebBridgeOptions = {}): MBridge {
     "welcome.md":
       "# Welcome to MDitor\n\nThis is the **web bridge** (in-memory FS) used for dev & E2E.\n\n- item one\n- [ ] todo\n",
   };
-  for (const [name, text] of Object.entries(seed)) {
-    files.set(`${ROOT}/${name}`, { text, mtimeMs: tick() });
+  // A seeded fixture is *bytes*, so it goes through the same detector a read does: a test
+  // that seeds `"a\r\nb"` must get a tab whose 编码 cell says CRLF, not one that silently
+  // became LF. Every current fixture is plain LF, so this is a no-op for them.
+  for (const [name, raw] of Object.entries(seed)) {
+    const enc = splitEncoding(raw);
+    files.set(`${ROOT}/${name}`, { text: enc.text, eol: enc.eol, bom: enc.bom, mtimeMs: tick() });
   }
   for (const [name, bin] of Object.entries(opts.seedBinary ?? {})) {
     files.set(`${ROOT}/${name}`, { bin, mtimeMs: tick() });
@@ -147,6 +191,14 @@ export function createWebBridge(opts: WebBridgeOptions = {}): MBridge {
     async openMarkdownFile() {
       return `${ROOT}/welcome.md`;
     },
+    async openImageFile() {
+      // Same fixture policy as openMarkdownFile: hand back a stable path. The
+      // file exists only when a test seeds it via `seedBinary` — the fixture
+      // deliberately does NOT auto-seed, because m0 pins `listDir("/Root")` to
+      // exactly the seed, and a flow that read a path nobody put there would
+      // pass for the wrong reason.
+      return `${ROOT}/picked.png`;
+    },
     async saveAs() {
       return `${ROOT}/saved.md`;
     },
@@ -171,7 +223,18 @@ export function createWebBridge(opts: WebBridgeOptions = {}): MBridge {
       const n = get(p);
       if (!n) throw new BridgeError("NotFound", `not found: ${path}`);
       if (n.dir) throw new BridgeError("InvalidPath", "is a directory");
-      return { text: n.text ?? "", mtimeMs: n.mtimeMs, size: (n.text ?? "").length, eol: "lf", hadBom: false };
+      // The facts were recorded when the bytes arrived (seed, writeFile); a node written
+      // before R-14 could not know them, and 「LF, no BOM」 is what its stored LF body says.
+      // `size` stays the buffer length: this host has no disk to stat, and the one
+      // byte-accurate readout in the app (statusbar 文件大小) measures the editor's UTF-8
+      // payload, not this number.
+      return {
+        text: n.text ?? "",
+        mtimeMs: n.mtimeMs,
+        size: (n.text ?? "").length,
+        eol: n.eol ?? "lf",
+        hadBom: n.bom ?? false,
+      };
     },
     async writeFile(path, text, eol, bom) {
       const p = norm(path);
@@ -179,9 +242,15 @@ export function createWebBridge(opts: WebBridgeOptions = {}): MBridge {
       const par = get(parentOf(p));
       if (!par?.dir) throw new BridgeError("NotFound", `parent missing: ${parentOf(p)}`);
       const now = tick();
-      files.set(p, { text, mtimeMs: now });
-      void eol;
-      void bom;
+      // FR-file-15 「保存时保持原样式」: build the bytes `write_file_impl` would build
+      // (`fs.rs:336-352`) and store them *through the same detector a read uses*. That is
+      // the whole point — the node's recorded facts are what a re-read would report, so a
+      // CRLF document cannot be quietly rewritten as LF, and a readout can never disagree
+      // with the next read. Note the deliberate Rust quirk this preserves: `eol: "crlf"`
+      // on a document with no newline at all stores no CR, so the re-read says LF.
+      const raw = (bom ? BOM_MARK : "") + (eol === "crlf" ? text.replace(/\n/g, "\r\n") : text);
+      const enc = splitEncoding(raw);
+      files.set(p, { text: enc.text, eol: enc.eol, bom: enc.bom, mtimeMs: now });
       // notify would fire for our own writes too; FR-file-09 dedupes via the mtime baseline
       if (watching) fireTreeChange(p);
       return { mtimeMs: now };

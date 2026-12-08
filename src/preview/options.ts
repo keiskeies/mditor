@@ -10,12 +10,22 @@
  */
 import { dirname } from "../fs/pathUtil.js";
 import type { Settings } from "../app/settings.js";
-import type { PreviewOptions } from "./renderer.js";
+import type { PreviewLabels, PreviewOptions } from "./renderer.js";
 
-export function previewOptionsFor(s: Settings, docPath: string | null): PreviewOptions {
+/**
+ * Build the options both the pane and the export use. `labels` is pass-through
+ * only (R-17/R-04): this module stays i18n-free, so each caller builds the label
+ * bag from its own `t()` and hands it in here.
+ */
+export function previewOptionsFor(
+  s: Settings,
+  docPath: string | null,
+  labels?: PreviewLabels,
+): PreviewOptions {
   return {
     rawHtml: s.enableRawHtml,
     renderMath: s.renderMath,
     docDir: docPath ? dirname(docPath) : undefined,
+    labels,
   };
 }

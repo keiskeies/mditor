@@ -25,10 +25,59 @@ export function nextTabId(): string {
   return `t${++seq}`;
 }
 
+/**
+ * 《03》 R-01: push the id counter past ids that a *draft restore* is about to
+ * reuse verbatim. `nextTabId` restarts at `t1` every run, while `drafts.json`
+ * carries the ids of the previous run's untitled tabs; keeping a restored id
+ * (which is what lets `clearDraft(id)` and the per-doc 视图模式 survive the
+ * restart) would otherwise collide with a later `Ctrl+N` the moment `seq`
+ * catches up — two tabs, one id, one dirty flag shared between them. No-op
+ * when `seq` already ran further.
+ */
+export function bumpTabIdSeq(past: number): void {
+  if (past > seq) seq = past;
+}
+
+/**
+ * 《03》 R-06: one entry per tab the user closed, newest last.
+ *
+ * A closed *file* tab needs nothing but its path (the bytes are on disk); a
+ * closed *untitled* tab's only copy was in memory, so its text and caret are
+ * carried here. `text: null` therefore means "a file tab", not "empty".
+ */
+export interface ClosedTab {
+  /** the id the tab had, kept so a reopen can reseat per-doc state (mode) */
+  id: string;
+  path: string | null;
+  name: string;
+  eol: "lf" | "crlf";
+  bom: boolean;
+  /** `null` for a file tab; the buffer for an untitled one */
+  text: string | null;
+  /** caret as [anchor, head] in document offsets, or `null` when unknown */
+  sel: [number, number] | null;
+  dirty: boolean;
+  /** the 视图模式 the tab was in, so a reopen does not drop back to the default */
+  mode: ViewMode;
+}
+
 interface TabsStore {
   tabs: TabMeta[];
   activeId: string | null;
   untitledCounter: number;
+  /**
+   * 《03》 R-06 关闭栈 (newest last). Lives beside `tabs` rather than in the ui
+   * slice because it *is* tab metadata: one store can then hold the invariant
+   * "a path is open, or it is in the closed stack, never neither for long".
+   * Written by `fs/docs.ts` at the moment a tab is really thrown away — not by
+   * the reducer below, which has no access to the buffer and must stay pure.
+   */
+  closed: ClosedTab[];
+  pushClosed(entry: ClosedTab, max: number): void;
+  /** take the newest entry (LIFO) */
+  popClosed(): ClosedTab | null;
+  /** evict an entry by tab id (a path opened again must not stay reopenable) */
+  dropClosed(id: string): void;
   /** Open (or activate if path already open). Returns the tab id. */
   open(tab: Partial<TabMeta> & Pick<TabMeta, "id">): string;
   openUntitled(): string;
@@ -54,6 +103,28 @@ export const useTabs = create<TabsStore>()((set, get) => ({
   tabs: [],
   activeId: null,
   untitledCounter: 1,
+  closed: [],
+
+  pushClosed(entry, max) {
+    // Newest last, trimmed from the front: the caller supplies the cap and owns
+    // its rationale (`REOPEN_STACK_MAX` in fs/docs.ts); this reducer only keeps
+    // the LIFO order the reopen loop depends on.
+    set((s) => {
+      const kept = [...s.closed.filter((c) => c.id !== entry.id), entry];
+      return { closed: kept.length > max ? kept.slice(kept.length - max) : kept };
+    });
+  },
+
+  popClosed() {
+    const last = get().closed[get().closed.length - 1] ?? null;
+    if (last) set((s) => ({ closed: s.closed.slice(0, -1) }));
+    return last;
+  },
+
+  dropClosed(id) {
+    if (!get().closed.some((c) => c.id === id)) return;
+    set((s) => ({ closed: s.closed.filter((c) => c.id !== id) }));
+  },
 
   open(tab) {
     const full: TabMeta = {
@@ -232,7 +303,14 @@ export function applyDefaultModeToOpenDocs(mode: ViewMode): void {
 // uiSlice — shell panels, toasts, quick panels
 // ---------------------------------------------------------------------------
 
-export type QuickPanelKind = null | "cmd" | "file" | "line" | "heading" | "settings" | "about";
+/**
+ * Which overlay the shell shows. `tests/m4-goto.test.tsx` compares this union against
+ * the panels it can actually mount, so a new kind cannot ship without its panel.
+ *
+ * `"folder"` is 《03》 R-08: the 文件 menu is a flat structure, so 「打开最近文件夹…」
+ * has nowhere to put a submenu and opens this picker instead.
+ */
+export type QuickPanelKind = null | "cmd" | "file" | "line" | "heading" | "folder" | "settings" | "about";
 export type SidebarTab = "files" | "outline" | "search";
 
 export interface Toast {
@@ -300,6 +378,13 @@ interface UiStore {
   menuOpen: string | null; // open menubar menu id
   /** M6: bump when Ctrl+Shift+F wants the search panel focused/filled */
   searchFocusTick: number;
+  /**
+   * 《03》 R-05: bump when the `search.replaceAll` command should arm the panel's
+   * two-step confirmation. A tick, not a boolean, for the same reason
+   * `searchFocusTick` is one: the second press of the same command must still do
+   * something, and a latch the panel clears can already be cleared by the first.
+   */
+  replaceArmTick: number;
   /** FR-file-08: in-flight 保存/不保存/取消 prompt (null = none) */
   dirtyAsk: DirtyAsk | null;
   /** FR-file-09 compare: in-flight side-by-side diff (null = none) */
@@ -317,6 +402,8 @@ interface UiStore {
   setSidebarTab(t: SidebarTab): void;
   openSearchPanel(): void;
   bumpSearchFocus(): void;
+  /** 《03》 R-05: ask the search panel to arm its replace-all confirmation. */
+  bumpReplaceArm(): void;
   setSidebarWidth(w: number): void;
   setQuickPanel(k: QuickPanelKind): void;
   /** F-22: hand a `>`-prefixed query from Quick Open to the command list. */
@@ -348,6 +435,7 @@ export const useUi = create<UiStore>()((set, get) => ({
   toasts: [],
   menuOpen: null,
   searchFocusTick: 0,
+  replaceArmTick: 0,
   dirtyAsk: null,
   conflictDiff: null,
   askDirty: null,
@@ -392,6 +480,9 @@ export const useUi = create<UiStore>()((set, get) => ({
   },
   bumpSearchFocus() {
     set((s) => ({ searchFocusTick: s.searchFocusTick + 1 }));
+  },
+  bumpReplaceArm() {
+    set((s) => ({ replaceArmTick: s.replaceArmTick + 1 }));
   },
   setSidebarWidth(w) {
     set({ sidebarWidth: Math.min(480, Math.max(160, w)) });
@@ -574,6 +665,10 @@ interface SearchStore {
   state: SearchRunState;
   searchId: string;
   query: string;
+  /** 《03》 R-05: the replace field. Session-only on purpose — FR-search-05 scopes
+   * memory to 「pattern/开关」, and a remembered *replacement* string would be an
+   * invisible operand to a destructive bulk write on next launch. */
+  replace: string;
   include: string;
   exclude: string;
   flags: SearchFlags;
@@ -583,7 +678,7 @@ interface SearchStore {
   truncated: boolean;
   cancelled: boolean;
   error: string | null;
-  setInputs(p: Partial<Pick<SearchStore, "query" | "include" | "exclude" | "flags">>): void;
+  setInputs(p: Partial<Pick<SearchStore, "query" | "replace" | "include" | "exclude" | "flags">>): void;
   beginRun(searchId: string): void;
   applyProgress(filesScanned: number, hits: number, done: boolean, cancelled: boolean): void;
   appendBatch(hits: SearchHit[]): void;
@@ -595,6 +690,7 @@ export const useSearch = create<SearchStore>()((set) => ({
   state: "idle",
   searchId: "",
   query: "",
+  replace: "",
   include: "",
   exclude: "",
   flags: { caseSensitive: false, wholeWord: false, regex: false },

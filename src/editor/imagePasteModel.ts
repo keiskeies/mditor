@@ -32,6 +32,46 @@ export const IMAGE_MIME_EXT: Record<string, string> = {
   "image/svg+xml": "svg",
 };
 
+/**
+ * 《03》 R-07: the image kinds the 插入图片 picker may offer. This is the
+ * extension-side mirror of `IMAGE_MIME_EXT` above — the two must stay equal,
+ * because an offer the paste pipeline then refuses is a UX bug:
+ *  - avif is OUT even though browsers render it: `IMAGE_MIME_EXT` has no
+ *    `image/avif`, so a picked avif would die at `planImagePaste` with
+ *    `unsupported-type` after the user already committed to the file.
+ *  - bmp is IN for the same coherence reason: the table accepts it and
+ *    `toast.imageUnsupported` names 「PNG/JPEG/GIF/WebP/BMP/SVG」, so the
+ *    accepted set is exactly these seven, in both spellings.
+ * `jpg` and `jpeg` both appear because the two spellings are the same format
+ * on disk and the picker filters by suffix, not MIME.
+ * The Harmony SAF.ets mirrors this list dot-prefixed, by hand, exactly the way
+ * it mirrors MD_EXTENSIONS from the Tauri MD_FILTERS.
+ */
+export const IMAGE_EXTENSIONS: readonly string[] = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"];
+
+/** Extension (lower-case, no dot) → MIME, the inverse of `IMAGE_MIME_EXT`. */
+export const IMAGE_EXT_MIME: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(IMAGE_MIME_EXT).map(([mime, ext]) => [ext, mime])),
+  // `jpeg` is the same format as `jpg` — the MIME table spells the canonical
+  // extension `jpg`, but the picker filter (IMAGE_EXTENSIONS above) offers
+  // both spellings, so the picker must not refuse a `.jpeg` the pipeline
+  // accepts in every other entry point.
+  jpeg: "image/jpeg",
+};
+
+/** base64 (standard alphabet, no data-URL prefix — the MBridge wire shape) → bytes; null if malformed */
+export function base64Bytes(b64: string): Uint8Array | null {
+  let bin: string;
+  try {
+    bin = atob(b64.replace(/\s+/g, ""));
+  } catch {
+    return null;
+  }
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
 /** Image kinds we refuse, with the reason the UI shows (FR-ed-10 is P1, not "any blob"). */
 export type ImageReject = "no-image" | "untitled" | "unsupported-type";
 

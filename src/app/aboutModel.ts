@@ -32,3 +32,20 @@ export function platformName(platform: string): string {
 export function uiModeName(mode: string): string {
   return "about.uiMode." + (mode === "mobile" ? "mobile" : "desktop");
 }
+
+/**
+ * 《03》 R-16: whether a version string may be printed as a version *badge*.
+ *
+ * The web host reports `version: "web"` (there is no app build to number), and the
+ * welcome page spells its badge as `v{version}` — which rendered 「vweb」, a string
+ * that looks like a release number and is not one. A badge asserts "this is release
+ * X", so it renders only for a string that could be one: a major and a minor digit
+ * group. A future `1.0.42-rc1` still qualifies; a renamed or unknown host does not,
+ * and simply shows no badge rather than a false one.
+ *
+ * The 关于 page is deliberately unaffected: it prints the version as a labelled data
+ * row (「版本 · web」), which states the host instead of impersonating a release.
+ */
+export function isVersionBadge(version: string | null | undefined): boolean {
+  return !!version && /^\d+\.\d+/.test(version);
+}

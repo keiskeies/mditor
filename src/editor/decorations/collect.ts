@@ -16,7 +16,7 @@ import { decorateLink } from "./links.js";
 import { decorateImage } from "./images.js";
 import { decorateTask } from "./tasks.js";
 import { decorateTable, decorateTableDelimiter } from "./tables.js";
-import { decorateQuote, decorateListItem, decorateFence, decorateRule, decorateHtml } from "./blocks.js";
+import { decorateQuote, decorateListItem, decorateFence, decorateRule, decorateHtml, decorateFrontmatter, frontmatterRange } from "./blocks.js";
 import { markerSpec } from "./spec.js";
 
 export const VIEWPORT_BUFFER_LINES = 50;
@@ -33,11 +33,27 @@ export function liveRange(state: EditorState, from: number, to: number, bufferLi
 
 export function collectLiveDecorations(ctx: LiveContext, tree: Tree = syntaxTree(ctx.state)): DecoSpec[] {
   const out: DecoSpec[] = [];
+  // R-04 pre-pass: frontmatter is not a lezer node (the parser reads the opener
+  // as HorizontalRule and the body as markup-bearing paragraphs), so it is found
+  // by document scan — the same `findFrontmatter` rule the preview uses, so the
+  // two views can never disagree about where the block is. Cost: the scan stops
+  // at the closing fence; docs whose first line is not `---` exit immediately,
+  // and a frontmatter-less doc starting with a bare `---` pays one anchored
+  // regex per line — the same order the preview's block split already pays.
+  const fm = frontmatterRange(ctx);
+  if (fm) decorateFrontmatter(ctx, fm, out);
+  const fmFrom = fm ? ctx.state.doc.line(fm.startLine + 1).from : -1;
+  const fmTo = fm ? ctx.state.doc.line(fm.endLine + 1).to : -1;
   tree.iterate({
     from: ctx.from,
     to: ctx.to,
     enter: (node) => {
       const n = node.node;
+      // Inside the frontmatter range the tree is fiction: no `hr` fade (which
+      // would *hide* the opening fence), no setext promotion, no emphasis marks
+      // in YAML values. The pre-pass owns those lines; skip any node fully
+      // contained in the range without descending.
+      if (fm && n.from >= fmFrom && n.to <= fmTo) return false;
       switch (node.name) {
         // fenced code and raw HTML are not markdown inside: decorate the block and
         // stop descending (bounds the work and keeps code text untouched).
