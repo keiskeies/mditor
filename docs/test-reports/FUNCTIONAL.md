@@ -1107,3 +1107,72 @@ perf 本轮隔离实测：keystroke P50 5.02 / P95 8.80 / **max 27.77ms**（红�
 2. **「肉眼确认」没有变成不可能，只是不再是唯一证据**。真实引擎量的是画出来的像素事实（有环/无环、是否被裁、对比够不够），但「这一圈好不好看、是否与会话里其他视觉信号混淆」仍属人判断，本轮没有假装替代它。
 3. **不进 `test:unit` 是有意的**：同一句话在无浏览器机器 skip、在有浏览器机器做真量测，两种绿含义不同；且画出来的像素随渲染器而异，换一台机器的渲染差异不该阻断合并。CI 里挂在非阻断 `focus` 作业（与 `perf` / `layout` 同理），托管 runner 带 Chrome，故该作业通常会真量；`continue-on-error` 覆盖的是渲染器差异，不是缺浏览器。
 4. **前轮遗留不变**：跨平台真机验收、首启 15 秒真人计时、视觉回归缺截图基线（§6.5 的 Playwright 断点矩阵与 axe 仍缺装置）、真键盘的 Enter/Space 激活路径（jsdom 不合成 `click`）、m5 max 余量薄、`perf` 300ms CI 预算处置未决、8 个 release 附件未登记 sha256、HKCU 四个孤立裸 ProgID、`?mobile=1` 去留、B70 未本地复现。上面那句托词在 §18.4 / §19.4 / §21.4 / §22.3 / §23.3 各写了一次，**那五处照例不改写**（各节是当轮快照，回填会把快照写成 changelog，与《01》§3 勘误定下的口径一致）；此处的意思是：**自本轮起它不再是遗留项**，本轮清单不再列它，依据见 §24.2 的量测与变异验证。
+## 25. 追加轮（v1.0.42）：《03》第二轮走查 17 条全部处置（14 落地 / 2 不做 / 1 未排期）+ 裁决 48–53
+
+### 25.1 本轮改了什么（按 R 项；已跟踪文件 65 个 / +2,382 −382，另有 26 个新文件：`src/` 9 个共 1,338 行、`tests/` 17 个共 3,786 行）
+
+本轮是《03-体验优化设计文档-第二轮.md》的落地轮：走查列出的 R-01…R-17 **逐条处置**，其中需要裁决的六条按「设计/体验问题自行判断」的授权裁为 **裁决 48–53**（《03》原拟「自 42 起」，但《00》§11 的 v1.0.19（B63）已登记到裁决 42，42–47 已被占用——裁决号全局唯一，故改用 48–53，`src/` 与 `tests/` 的注释同步改过）。
+
+| R | 落点 | 证据层 |
+|---|---|---|
+| R-01 未命名草稿恢复（裁决 48 照案） | `fs/draftModel.ts` 纯模型 + `fs/drafts.ts` 适配器 + `fs/draftsRestore.ts` + `App.tsx` 启动接线 | `r2-drafts-model`（17 例，判据）+ `r2-drafts-app`（14 例，真 `<App/>` 编排） |
+| R-02 欢迎页快捷键竖排 | `app.css` 选择器收窄为 `.welcome__tip-txt > span` | `r2-welcome-chord`（4 例，CSS 静态断言） |
+| R-03 导出/打印缺入口 | `panels/menuBar.tsx` 文件菜单两行 + `panels/mobileToolbar.tsx` 的 `OVERFLOW_CMDS` 补打印与主题 | `r2-menu-export`（6 例）+ `m12` 菜单完整性守卫**摘掉两项豁免** |
+| R-04 frontmatter（裁决 49 照案） | `preview/blocks.ts` 块切分 + `renderer.ts` 元信息盒 + `livePreview.ts` 附加 token + `md/outline.ts` setext 排除 + `exportHtmlModel.stripFrontmatter` | `r2-frontmatter`（21 例）+ `r2-frontmatter-dom`（23 例，含 12 份金样逐字节回归） |
+| R-05 全局替换（裁决 50 照案 + 补计数权威） | `search/replacePlan.ts` + `search/applyReplace.ts` + `panels/searchPanel.tsx` | `r2-replace-plan`（14）/ `r2-replace-app`（12）/ `r2-replace-panel`（14） |
+| R-06 恢复关闭的标签 | `fs/docs.ts` 关闭栈（`REOPEN_STACK_MAX = 20`）+ `app/keymap.ts` `Ctrl+Shift+T` | `r2-reopen`（10 例） |
+| R-07 插入图片 | `MBridge.openImageFile`（35 → 36 方法，三桥同批）+ `editor/imagePaste.ts` 复用粘贴管线 | `r2-insert-image`（9 例）+ `m11` ArkTS 方法数金丝雀 |
+| R-08 最近文件夹露出 | `fs/recentFolders.ts` + `panels/quickFolder.tsx` + 欢迎页/侧栏段落 | `r2-recent-folders`（19 例） |
+| R-09 折叠槽与行号解耦 | `editor/kernel.ts` 的 `guttersCompartment` 拆成两个独立分支 | `r2-fold-gutter`（6 例） |
+| R-10 Live 表格边界 + hover | `editor/livePreview.ts` 满铺底色 → 块首尾 1px 边界 + 悬停行类 | `r2-live-table`（10 例，源文本契约） |
+| R-17 复制按钮 | `renderer.ts` 文案走 `t()` + `preview.css` 的 `pre:focus-within` 显形与 `:focus-visible` 环 | `r2-copy-label`（15 例）+ `p1-focus-paint` 新增那一站 |
+| R-14 编码格（裁决 53 **改案**） | `app/encodingLabel.ts` + `panels/statusbar.tsx` + `app/breakpoints.ts` 二级格 | `r2-encoding-cell`（17 例）+ `m1-statusbar` / `p0-breakpoints` 契约同步 |
+| R-15 死键 | 删 `cmd.exportPng`、补注册 `file.reloadFromDisk` | `r2-cleanliness`（10 例，含「命令键必须有已注册命令」的静态断言） |
+| R-16 `vweb` | `app/aboutModel.ts` 新增 `isVersionBadge`（仅 `^\d+\.\d+` 渲染徽标） | `r2-cleanliness` 同批 |
+| R-11 mermaid | **标注未排期**，删掉零调用方的 `isMermaidFence` | 死代码由 `r2-cleanliness` 的枚举守住不再复活 |
+| R-12 TOC / R-13 阅读模式 | **不做**（裁决 51/52，理由见《03》§8 与 §25.4 第 6 条） | — |
+
+三处**跨桥同批**的实质修复（裁决 53 的附带项，不是装饰）：`bridge/web.ts` 此前把 `eol` 写死 `"lf"` 且 `writeFile` 丢弃 eol/bom 实参——FR-file-15「保存时保持原样式」在浏览器宿主里是被违反的，现按检测值往返；`platform/harmony/.../FileModel.ets` 只做检测、不把缓冲区规整成 LF 就交给页面，CRLF 文档保存一次 `\r` 翻一倍，现补上主导性判定（`crlfCount > 0 && crlfCount*2 >= lfCount`）与 LF 规范化缓冲；`SAF.ets` / `bridge.ets` 实现 `openImageFile`。**本轮零 `.rs` 改动**，故未跑 `cargo test`。
+
+### 25.2 门禁（本轮末次实测，非引用上一轮）
+
+| 门禁 | 结果 |
+|---|---|
+| `tsc -p tsconfig.json --noEmit` | 退出 0 |
+| `eslint src --max-warnings 0` | 退出 0（无告警） |
+| `npm run test:unit` | **150 files / 2,599 tests** 全绿 |
+| 结构契约（`m-doc-structure-contract`） | 11/11 |
+| `npm run test:perf` | m5 **4/4** + m4 **13/13** |
+| `npm run test:focus` | **10/10**（真实浏览器，量测本身约 19.5s） |
+| `npm run test:layout` | **7/7** |
+
+**测试数怎么从 2,374 走到 2,599**（+225，逐项可核对，不是一个总数）：`tests/r2-*` 新增 17 个套件 **221 例**——drafts 17+14、frontmatter 21+23、replace 14+12+14、recent-folders 19、encoding-cell 17、copy-label 15、reopen 10、cleanliness 10、live-table 10、insert-image 9、fold-gutter 6、menu-export 6、welcome-chord 4。另有 **4 例来自既有套件的表扩张**：`m4-goto` 的「每个弹层消费它处理的键」按面板逐个枚举，新增 `quick-folder` 一行 ×4 键（`Enter`/`Escape`/`ArrowUp`/`ArrowDown`）。其余被改的 11 个既有套件**声明数一字未增**（改的是断言内容与数据表，如 `m11` 的 ArkTS 方法数金丝雀 35 → 36、`p1-welcome-contract` 的图标调用数 7 → 8），已逐个与 HEAD 对照确认。磁盘口径：154 个 `*.test.*` 文件里 `m5-live-bench` + `m4-bench` 由 `test:perf` 单跑、`p2-live-reading-layout.e2e` 由 `test:layout` 单跑、`p1-focus-paint.e2e` 由 `test:focus` 单跑，`test:unit` 均已 `--exclude`，故单测报 150。
+
+性能实机读数（红线是 **P95 ≤ 30ms**，max 只报不判，与 §24.2 同口径）：keystroke 热路径 P50 **5.31** / P95 **9.72** / max 28.37ms（8 万字符 / 6242 行文档），full-dispatch P95 **4.05** / max 9.15ms，模式往返 5.60ms；split 切分 2.7ms + 大纲 5.0ms（6002 块），冷全量渲染 4001 块 **846ms**，热补丁 40ms（复用 4001、新建 0），FR-pv-05 改一词 **37.4ms**／预算 60，50k 单块冷 3ms，单个 18400 字符块 140.9ms（命中缓存 0.34ms），输入→落定 **159ms**（去抖 120 + 一片，整片 34.8ms），20 击合并为一片 145ms，带同步滚动钩子的锚点重测 settled **259ms**／4001 锚点／预算 900，缓存上限 4000 顶得住，混合语料 292 块冷 56ms → 热 2ms，§7.5 的 10MB 窗口化整片 50ms / 滚动 44ms。
+
+焦点绘制取证（`test:focus`）本轮从四个界面扩到**五个**（新增「预览」这一站），并新增一类取样：**指针进入 `pre` 才现身的 `.mditor-copy`**——它 `opacity: 0`，常规 Tab 扫描的判定窗口里没有它，必须专门做一步「移入指针 → Tab 到按钮」的显形取样，否则 R-17 的键盘可见性没有任何尺子量得到。暗/亮 各 欢迎 14 / 文档 20（浅色 25）/ 预览 26 / 菜单 36 / 设置 53，**共 303 个停靠点，零环被裁**（`clipped` 计数 0）。复制按钮两套主题都 `opacityWhenFocused = 1`、`focusVisible = true`、6/6 采样点在场且不出视口：深色 `#61afef` 对 `pre.hljs` 的 `#22262c` = **6.43:1**，浅色 `#0969da` 对 `#f1f3f5` = **4.67:1**。全仓库最差仍是浅色下展开的菜单项环 **3.95:1**（`#0969da` 对 `--bg-active` `#dde1e6`，与 §24.2 同一个数、同一个位置，本轮没有改动它），各面最差值逐面为：深色 欢迎 5.7 / 文档 5.7 / 预览 5.7 / 菜单 4.72 / 设置 5.7，浅色 欢迎 4.72 / 文档 4.38 / 预览 4.38 / 菜单 3.95 / 设置 4.67，均高于 SC 1.4.11 对非文本元素的 3:1（阈值取 `contrastModel` 已导出的 `AA_LARGE`，不是本文件挑的数）。负对照：注入 `outline: none` / `box-shadow: none` 后同一批 25 站的指示器 **25 → 0**。
+
+**两条新断言各自做过变异验证**（仓库口径：门禁必须能变红）：① 把 `pre:focus-within .mditor-copy` 的 `opacity: 1` 改成 `0` → **只有 R-17 那条红**（说明它量的是显形、不是别的东西）；② 把 `.preview-doc .mditor-copy:focus-visible` 的描边改成 `outline: none` → **两条红**，除 R-17 外还有「每一站都有可见焦点指示」（`dark: 复制按钮聚焦后没有描边: expected false to be true`），因为该按钮也在通用扫描的站点集里。CSS 复原后 10/10 复跑确认。
+
+### 25.3 本轮自查出并补上的四处「文档写了、测试没证」
+
+收口时不是照着《03》的验收清单打勾，而是逐条回到测试文件问「这句到底有谁断言」。查出四处（前三处是断言缺失，第四处是文件重名）：
+
+1. **「25 篇脏草稿淘汰最旧并提示」原先只在纯模型层证明**。`draftModel` 证明*哪一条*被淘汰，但「用户被通知」是《03》§5.1 验收 4 的一部分——未通知的静默淘汰恰恰是那个上限本想改善的失败模式。补 `r2-drafts-app` 一例：真 `flushDrafts` 落盘 + 断言真 toast 文案在 `useUi.toasts` 里。
+2. **「导出 HTML 不含 frontmatter 文本」实现了但零断言**：`stripFrontmatter` 在全仓被 `exportHtml.ts` 调用，却没有任何测试引用它。补 7 例（两种闭合符、未闭合围栏绝不吞正文、正文中段的 `---` 不误伤、CRLF 逐字节、只有 frontmatter → 空串）并加一条**源码守卫**断言导出路径确实调它——否则将来有人删掉那次调用，模型层 7 例照样全绿。
+3. **「复制按钮 1.2 秒复原」无人断言**。做法不是往测试里再抄一个 `1200`，而是把 `COPY_FEEDBACK_MS` 从 `renderer.ts` 导出、测试引用同一个常量并推进假时钟（`-1` 仍是「已复制」、`+1` 回到「复制」）——数值改了一处，另一处必须跟着红。
+4. **一个并行开发留下的重名文件**：`tests/r2-live-table.test.tsx` 与 `.ts` 同时存在（两个子任务各写一份，扩展名不同所以 vitest 都收）。以 `.ts` 为准合并后删除 `.tsx`，`.ts` 现在 10 例。这类「两套证据各自绿」的重叠不会让任何测试变红，只能靠盘点文件发现。
+
+本轮**自己踩了一次、也被门禁拦下一次**的教训，值得留在这里：往《00》与本报告**追加**内容时用了「读全文 → 拼字符串 → 写全文」的写法，写回时把行尾换成了 LF。`m-doc-structure-contract` 当场报 9 条红，其中第一条就是「CR 数必须等于 LF 数」——这两个文件在 `.gitattributes` 里标了 `-text`（字节精确），本报告还登记着若干 `shots/*` 的 sha256，**一次行尾重写就会让那些证据失效**。改回 CRLF 后 11/11 复绿。这条不是流程洁癖：它说明「文档改动」在这个仓库里是**有门禁的代码改动**，追加完必须复跑 `test:unit`（本轮就是这样发现的——第一次跑在文档编辑之前，如果照惯例改完文档不再跑，这个破坏就带着全绿的表情进了提交）。
+
+另外更正一处**验收口径含糊**：《03》§7 原本没有任何勾选标准，`[x]` 与 `[ ]` 混着「没做」和「本机取不了证」两种意思。现写明：`[x]` = 本轮有**自动化门禁**当场证明；`[ ]` = 该条要求的证据本机拿不到（真实断电、真机、像素/截图、人眼），并在每一条后面注明还差哪一层证据。按此口径 42 条勾上、9 条留白（欢迎页像素、折叠槽像素与其 ×hover 交互、真实断电、真机项等）。§7 里 `r2-copy-button.test.tsx` 这个文件名与实际交付名不符，也按实际名 `r2-copy-label.test.tsx` 更正并注明是交付时改名。
+
+### 25.4 未收口（如实列出，不得视为已完成）
+
+1. **三处 ArkTS 改动未经编译验证**。本轮零 `.rs`（故未跑 `cargo test` 有依据），但改了 `FileModel.ets` / `SAF.ets` / `bridge.ets`——本机没有 DevEco/hvigor 工具链，那三处（EOL 主导性判定、`openImageFile`、SAF 图片读取）**只经过人工阅读与 TS 侧镜像逻辑的一致性检查**，没有任何编译器或真机跑过它们。这是本轮最实质的一条缺口：改的是数据落盘路径，不是显示层。
+2. **真实断电/强杀未做**。自动化只能走「进程正常退出 + 重启」这一条路（`r2-drafts-app` 证明的是快照已落盘、启动能恢复）；渲染进程卡死、任务管理器强杀、拔电三种情形仍需人工抽查，R-01 的验收清单因此留了一个 `[ ]`。
+3. **像素层仍缺基线**。R-02（快捷键是否真横向排列）与 R-09（折叠标记的观感）由 CSS 源码文本契约 + DOM/键位断言证明，`css: false` 下 jsdom 没有任何样式可断言；§6.5 的截图矩阵与 axe 装置自 §18 起一直缺，本轮没有假装补上。
+4. **R-10 的悬停交互没有交互层证据**。静态底色移出由源文本契约证明（那条规则不在样式表里了），但「指针在第 N 行时第 N 行亮」需要真实鼠标移动；探针有真实指针能力却没有覆盖这条 flow，本轮如实留白而不是用一条 DOM 类名断言冒充。
+5. **`Ctrl+Shift+T` 未在 Windows exe 上冒烟**。`platform_win.rs:223` 早已关掉 WebView2 浏览器加速键（这是它能到页面的原因），JS keymap 在其它平台直接接管，键位契约有单测——但《03》R-06 明写的「实施时需在 exe 冒烟里复验一次（与 F3 同口径）」没做，因为没有本地构建产物。
+6. **裁决 51/52 是「查证后不做」，不是「没做」**。裁决 52 的前提由 v1.0.40 的实机量测否证（`preconditionMet: false`：Live 栏宽 +11.7%、`pre` 字距 spread 0 → 21.13px、表格三列 `[340.97×3]` → spread 11.16px，直接违反 §5.2.3「表格等宽」硬要求），40em 阅读栏与现行规格**矛盾**而非待批；裁决 51 需要「同名标题 / 重命名后旧链接 / 与文档内已有 `#anchor` 撞名」三条稳定性口径先定，那是一次独立的锚点稳定性切片，不是 TOC 的附属品。两条理由写在《03》§8，`mdh-<n>` 的承重地位由六处既有断言佐证。
+7. **前轮遗留不变**：跨平台真机验收、首启 15 秒真人计时、视觉回归缺截图基线、真键盘 Enter/Space 激活路径（jsdom 不合成 `click`）、m5 max 余量薄、`perf` 300ms CI 预算处置未决、8 个 release 附件未登记 sha256、HKCU 四个孤立裸 ProgID、`?mobile=1` 去留、B70 未本地复现。
