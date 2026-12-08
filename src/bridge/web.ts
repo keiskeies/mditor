@@ -1,7 +1,10 @@
 /**
  * Web bridge — browser dev mode & Playwright E2E & unit tests.
- * In-memory filesystem; native dialogs fall back to window dialogs.
- * This is also the reference implementation for the Harmony (ArkWeb) shell.
+ * In-memory filesystem. This is also the reference implementation for the Harmony (ArkWeb) shell.
+ * `confirm`/`alert` fall back to the matching `window.*` dialog; the four pickers (folder /
+ * markdown / image / save-as) have no browser equivalent to fall back to, so they answer with a
+ * fixed `/Root` path the suites seed and assert against — a fixture, not a user choice. Real
+ * pickers exist on the Tauri bridge (native dialog) and the Harmony bridge (`@ohos.file.picker`).
  */
 import {
   type MBridge,
