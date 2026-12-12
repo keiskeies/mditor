@@ -555,6 +555,22 @@ async function measureSurface(session, surface, theme) {
   //
   // The reload discards the in-page helpers and the theme along with the document, so
   // both are re-established here instead of once per session.
+  //
+  // §5.7 asks for the *pristine* boot per surface — and a pristine boot is a matter
+  // of persisted state, not of navigation. When the web bridge restores drafts or a
+  // session (`mditor:drafts.json` / `mditor:session.json` in localStorage, web.ts),
+  // `App.tsx:375` renders the editor instead of `<Welcome/>` and the welcome station
+  // reports "did not open". The probe itself poisons the store: the document/preview
+  // stations type into an untitled tab, and once 800 ms of its debounce elapses
+  // (DRAFT_WRITE_DEBOUNCE_MS) the draft survives this reload. So the keys are wiped
+  // *here, in the previous page*, before the reload reads them — a clear after the
+  // reload would run after the restored boot has already decided. Settings keep
+  // applying across stations (theme is driven through 视图 → the app's own toggle),
+  // so only the two restore feeds are touched.
+  await evaluate(session, () => {
+    for (const k of ["mditor:drafts.json", "mditor:session.json"]) localStorage.removeItem(k);
+    return true;
+  });
   await reload(session);
   await evaluate(session, installProbeInPage, FOCUSABLE);
   const appliedTheme = await evaluate(session, setThemeInPage, theme);

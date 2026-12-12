@@ -3,6 +3,16 @@ import type { ViewMode } from "./settings";
 import type { DocLength } from "./docLength";
 import { EMPTY_DOC_LENGTH } from "./docLength";
 import { useSettings } from "./settings";
+import { isMarkdownForLanguage } from "../editor/language.js";
+
+// ---------------------------------------------------------------------------
+// 「纯文本编辑」(2026-12-09): the single md-membership verdict the mode store
+// gates on. `useSettings` is imported indirectly (avoid a cycle at module load);
+// the verdict is computed lazily per call, so a settings change is picked up.
+// ---------------------------------------------------------------------------
+function isMdPath(path: string): boolean {
+  return isMarkdownForLanguage(path, useSettings.getState().settings.fileExtensions);
+}
 
 // ---------------------------------------------------------------------------
 // tabsSlice (design doc §7.3) — pure state, reducer-level unit tested.
@@ -261,7 +271,28 @@ interface ModeStore {
   setActiveDoc(key: string | null): void;
   setMode(mode: ViewMode): void; // sets for active doc + updates global default
   modeFor(key: string): ViewMode;
+  /**
+   * 「纯文本编辑」(2026-12-09): whether a tab's document supports the split/live
+   * modes. Markdown (including untitled) → yes; every other text file → no
+   * (its surface is the source editor only — the decision the user confirmed).
+   */
+  supportsModes(tab: TabMeta | null | undefined): boolean;
+  /** the same verdict for a doc key, resolving through the tab store */
+  isMarkdownDoc(tab: TabMeta | null | undefined): boolean;
 }
+
+/**
+ * ModeStore keys are *doc keys* (path for a file tab, tab id for an untitled
+ * one — the same key `perDoc` uses). `useTabs.byId` is keyed by tab id only,
+ * so a file tab's key (its path) cannot be resolved through it. This resolves
+ * either spelling to the live tab, matching the per-doc override semantics.
+ */
+function tabByDocKey(key: string): TabMeta | null {
+  return useTabs.getState().tabs.find((t) => t.path === key || t.id === key) ?? null;
+}
+
+/** 非 Markdown 文档强制源码模式（「纯文本编辑」）. */
+const SOURCE_GATED = "source" as const;
 
 export const useMode = create<ModeStore>()((set, get) => ({
   perDoc: {},
@@ -270,20 +301,43 @@ export const useMode = create<ModeStore>()((set, get) => ({
 
   setActiveDoc(key) {
     const def = useSettings.getState().settings.defaultViewMode;
-    const mode = (key && get().perDoc[key]) || def;
+    const requested = (key && get().perDoc[key]) || def;
+    const tab = key ? tabByDocKey(key) : null;
+    // 非 Markdown: force the source mode (「纯文本编辑」 — the doc has no
+    // split/live surface). The per-doc override is *not* consulted so a stored
+    // split/live value from a Markdown document never leaks into a plain one.
+    const mode = tab && !get().supportsModes(tab) ? SOURCE_GATED : requested;
     set({ activeKey: key, mode });
   },
 
   setMode(mode) {
     const key = get().activeKey;
-    const perDoc = key ? { ...get().perDoc, [key]: mode } : get().perDoc;
-    set({ perDoc, mode });
-    // global default follows explicit user switch (FR-mode-06)
-    useSettings.getState().patch({ defaultViewMode: mode });
+    const tab = key ? tabByDocKey(key) : null;
+    // 非 Markdown: refuse the switch (the mode buttons are disabled too, so
+    // this only guards the keyboard chord paths). FR-nav-06: a refusal is
+    // silent — the affordance should not exist for this document.
+    const allowed = !tab || get().supportsModes(tab);
+    const perDoc = key && allowed ? { ...get().perDoc, [key]: mode } : get().perDoc;
+    const resolved = !allowed ? SOURCE_GATED : mode;
+    set({ perDoc, mode: resolved });
+    // global default follows explicit user switch (FR-mode-06). A *refused*
+    // switch must not leak into the default: on a plain-text doc a keyboard
+    // chord for split/live would otherwise silently flip every Markdown
+    // document's startup mode.
+    if (allowed) useSettings.getState().patch({ defaultViewMode: mode });
   },
 
   modeFor(key) {
     return get().perDoc[key] ?? useSettings.getState().settings.defaultViewMode;
+  },
+
+  supportsModes(tab) {
+    if (!tab || tab.path === null) return true; // untitled buffer is Markdown (FR-file-04)
+    return isMdPath(tab.path);
+  },
+
+  isMarkdownDoc(tab) {
+    return get().supportsModes(tab);
   },
 }));
 

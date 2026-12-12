@@ -5,6 +5,13 @@
 import { EditorState, type TransactionSpec } from "@codemirror/state";
 
 import { trimFlags, trimPlan } from "./frEd11Model.js";
+import {
+  tableAt,
+  cellBorders,
+  cellIndexAt,
+  cellAlign,
+  type TableModel,
+} from "./mdTableModel.js";
 
 /** toggle a symmetric inline marker (bold/italic/code) around selection */
 export function toggleMarker(state: EditorState, marker: string): TransactionSpec | null {
@@ -274,22 +281,6 @@ export function insertTable(state: EditorState): TransactionSpec {
   };
 }
 
-/** positions of the unescaped `|` separators of one table row (doc-offset based) */
-function cellBorders(state: EditorState, lineNo: number): number[] | null {
-  const line = state.doc.line(lineNo);
-  if (!/^\s*\|/.test(line.text)) return null; // a GFM table row starts with a pipe
-  const out: number[] = [];
-  for (let i = 0; i < line.text.length; i++) {
-    const ch = line.text[i];
-    if (ch === "\\") {
-      i++; // escaped pipe inside a cell
-    } else if (ch === "|") {
-      out.push(line.from + i);
-    }
-  }
-  return out.length >= 2 ? out : null;
-}
-
 /**
  * FR-ed-07: `Tab` / `Shift+Tab` between table cells. Returns null outside a
  * table row so the normal Tab binding (indent) still applies.
@@ -337,7 +328,309 @@ export function moveTableCell(state: EditorState, dir: 1 | -1): TransactionSpec 
   return first === undefined ? null : { selection: { anchor: first + 1 } };
 }
 
-/* ------------------------------------------------------------------ *
+/**
+ * C-10 (design doc §5.6): table alignment and row/column editing commands.
+ * All pure state→spec, sharing the table model in `mdTableModel.ts`.
+ * No accelerators — 裁决 41 freezes appendix A; these register on the command
+ * bus only and surface through menus / the command palette (precedent
+ * `edit.insertImage` / `edit.trimTrailingWhitespace`).
+ */
+
+/** the table the caret's line belongs to, or null off a table row */
+function tableContext(state: EditorState): TableModel | null {
+  const head = state.selection.main.head;
+  return tableAt(state, state.doc.lineAt(head).number);
+}
+
+/**
+ * The C-10 gate: every table command requires a delimiter row.
+ *
+ * 裁决 (C-10): GFM defines a table BY its delimiter row — a pipe-run without
+ * one renders as a paragraph to markdown-it, and the repo's own lezer parser
+ * refuses it outright (`tests/r2-live-table.test.ts` pins that a single-row /
+ * delimiter-less run is NOT a `Table` node). A "table command" acting on a
+ * paragraph-shaped run is exactly the surprise the no-op contract exists to
+ * prevent, so all six commands null out on a delimiter-less run. (The design
+ * doc's 「没有显式分隔行对齐修饰」 means plain `---` markers, not a missing
+ * delimiter row.)
+ */
+function editableTable(state: EditorState): TableModel | null {
+  const model = tableContext(state);
+  return model && model.delimLine >= 0 ? model : null;
+}
+
+/** the delimiter cell's content range for a column, or null when not addressable */
+function delimCellRange(model: TableModel, state: EditorState, col: number): { from: number; to: number } | null {
+  if (model.delimLine < 0) return null;
+  const borders = cellBorders(state, model.delimLine);
+  if (!borders || col < 0 || col >= borders.length - 1) return null;
+  return { from: borders[col]! + 1, to: borders[col + 1]! };
+}
+
+/**
+ * Rewrite the delimiter cell of the caret's column to the requested alignment.
+ * Left/center/right map to `---` / `:---:` / `---:` (GFM markers; markdown-it
+ * renders those as `text-align: left/center/right` and the sanitizer carries
+ * them into `mditor-al-*` classes — see `tests/m4-render.test.ts`).
+ * Null when: not on a table row, the table has no delimiter row, the column is
+ * out of range, or the cell already carries the requested alignment (no-op).
+ */
+export function alignTableColumn(
+  state: EditorState,
+  align: "left" | "center" | "right",
+): TransactionSpec | null {
+  const model = editableTable(state);
+  if (!model) return null;
+  const borders = cellBorders(state, model.caretLine);
+  if (!borders) return null;
+  const col = cellIndexAt(borders, state.selection.main.head);
+  const range = delimCellRange(model, state, col);
+  if (!range) return null; // delimiter row missing → a column cannot be aligned
+  const current = cellAlign(state.sliceDoc(range.from, range.to));
+  const marker = align === "right" ? "---:" : align === "center" ? ":---:" : "---";
+  if (current === align) return null; // already aligned: no-op
+  return { changes: { from: range.from, to: range.to, insert: ` ${marker} ` } };
+}
+
+/** the delimiter marker of a column, for a newly inserted delimiter cell */
+function delimMarkerFor(model: TableModel, state: EditorState, col: number): string {
+  const range = delimCellRange(model, state, col);
+  if (range) {
+    const a = cellAlign(state.sliceDoc(range.from, range.to));
+    if (a === "right") return "---:";
+    if (a === "center") return ":---:";
+  }
+  return "---"; // no delimiter / left (default) → plain dashes
+}
+
+/**
+ * Insert a row above (dir:-1) or below (dir:1) the caret row.
+ *
+ * `dir` follows `moveTableCell`'s convention (+1 = forward/down, -1 = backward/
+ * up), so 'below' is +1 and 'above' is -1 — the same sign language the Tab walk
+ * already uses.
+ *
+ * Column count 裁决 (C-10): the delimiter row's cell count is the count GFM
+ * fixes the whole table to; the caret row's own count would only be consulted
+ * for a delimiter-less run, which `editableTable` already refuses.
+ *
+ * Insertion anchor 裁决: while the caret is on the header or delimiter row
+ * (the two structural rows), "above" and "below" both resolve to the first
+ * body slot *after* the delimiter — a body row cannot legally sit above or
+ * beside the delimiter, and inserting between header and delimiter would
+ * produce a shape no GFM parser accepts (matches `tableTab`'s own clamps).
+ * The caret lands in the new row's first cell, like `insertTable`.
+ */
+export function insertTableRow(state: EditorState, dir: 1 | -1): TransactionSpec | null {
+  const model = editableTable(state);
+  if (!model) return null;
+  const cols = model.delimCols;
+  const cells = `|  ${"|  ".repeat(cols - 1)}|`;
+  const onStructural = model.caretLine === model.firstLine || model.caretLine === model.delimLine;
+  let anchorLine: number;
+  if (onStructural) anchorLine = model.delimLine + 1; // first body slot
+  else anchorLine = dir > 0 ? model.caretLine + 1 : model.caretLine; // below / above
+  const doc = state.doc;
+  let from: number;
+  let insert: string;
+  if (anchorLine <= doc.lines) {
+    // anchorLine exists: its `from` is right after the previous row's EOL, so
+    // the new row sits directly against the table — no blank line breaks it.
+    from = doc.line(anchorLine).from;
+    insert = cells + "\n";
+  } else {
+    // anchorLine past the last line: the caret row is the document's last line.
+    // Insert a line break + the row at the caret row's `to` (before its EOL if
+    // one exists, at EOF otherwise) — either way the row lands adjacent.
+    from = doc.line(model.caretLine).to;
+    insert = "\n" + cells;
+  }
+  return { changes: { from, insert }, selection: { anchor: from + 2 } };
+}
+
+/**
+ * One row's cells, split on unescaped pipes (escaped `\|` stays inside its
+ * cell) with the leading margin and the trailing pipe preserved, so a rebuild
+ * is byte-faithful for every row shape `cellBorders` admits.
+ */
+function rowCells(model: TableModel, state: EditorState, lineNo: number): string[] | null {
+  const line = state.doc.line(lineNo);
+  const borders = cellBorders(state, lineNo);
+  if (!borders) return null;
+  const text = line.text;
+  const from = line.from;
+  const cells: string[] = [];
+  for (let i = 0; i < borders.length - 1; i++) {
+    cells.push(text.slice(borders[i]! + 1 - from, borders[i + 1]! - from));
+  }
+  // content after the final pipe: for a standard `… |` row this is "" and the
+  // closing pipe is re-added on rebuild; for a row without a trailing pipe the
+  // tail IS the last cell (markdown-it's escapedSplit agrees).
+  const tail = text.slice(borders[borders.length - 1]! + 1 - from);
+  if (tail !== "") cells.push(tail);
+  return cells;
+}
+
+/** rebuild a row from its cells, preserving the leading margin and trailing-pipe shape */
+function rebuildRow(lineText: string, cells: string[], hasLeadingPipe: boolean, hasTrailingPipe: boolean): string {
+  const lead = hasLeadingPipe ? lineText.slice(0, lineText.indexOf("|") + 1) : "";
+  return lead + cells.join("|") + (hasTrailingPipe ? "|" : "");
+}
+
+/** index of the cell the caret sits on (same rule `moveTableCell` uses) */
+function caretCol(model: TableModel, state: EditorState): number {
+  const borders = cellBorders(state, model.caretLine);
+  if (!borders) return 0;
+  return cellIndexAt(borders, state.selection.main.head);
+}
+
+/** the caret's landing offset inside a rebuilt row: the first non-space of cell `ti` */
+function cellContentOffset(cells: string[], ti: number): number {
+  let off = 1; // after the leading pipe
+  for (let j = 0; j < ti; j++) off += cells[j]!.length + 1;
+  const cell = cells[ti];
+  // A blank cell has no content character to land on. `insertTable` anchors at
+  // opening-pipe + 2 for its empty `|  |` cells — mirror that so insertCol puts
+  // the caret sensorially "inside" the new empty cell instead of on its closing
+  // pipe (which the leading-space skip would otherwise do).
+  if (cell === undefined || cell.trim() === "") return off + 1;
+  const m = /^\s*/.exec(cell)?.[0].length ?? 0;
+  return off + m;
+}
+
+/**
+ * Insert a column before (dir:-1) or after (dir:1) the caret's column.
+ * `dir` follows the same sign convention as `insertTableRow` / `moveTableCell`.
+ * Every table row — header, delimiter, body — gains a cell at the same
+ * position, so the table stays rectangular. 裁决 (C-10): the delimiter cell of
+ * the new column copies the alignment of the *caret column* (the column the
+ * insertion points at — the one before the new slot when inserting after, the
+ * one after it when inserting before), and falls back to `---`
+ * (left) when there is no delimiter row; body/header cells are inserted empty
+ * (`| |`) so a subsequent align command can be applied without hand-deleting
+ * placeholder text.
+ */
+export function insertTableColumn(state: EditorState, dir: 1 | -1): TransactionSpec | null {
+  const model = editableTable(state);
+  if (!model) return null;
+  const col = caretCol(model, state);
+  // slot the new column occupies: after (+) = col+1 (right of the caret's
+  // column), before (-) = col (left of it) — sign convention shared with
+  // insertTableRow / moveTableCell.
+  const slot = col + (dir > 0 ? 1 : 0);
+  // 裁决 (C-10): the new column's delimiter marker copies the caret column's
+  // alignment — "the column I pointed at" is the unambiguous neighbour the
+  // user expects the copy to follow (falls back to `---` / left, the GFM
+  // default, for a non-aligned source). Body/header cells are inserted empty
+  // (`| |`) so a subsequent align command can be applied without deleting
+  // placeholder text. The table is rectangular (delimiter and caret row agree
+  // on cell count), so `col` addresses the delimiter row too.
+  const marker = delimMarkerFor(model, state, col);
+  const changes: { from: number; to: number; insert: string }[] = [];
+  // CM6 takes an explicit spec.selection in NEW-doc coordinates, so the caret
+  // anchor must be the new-doc offset of the caret row: its old `from` plus the
+  // cumulative length delta of the rows rewritten above it.
+  let delta = 0;
+  let caretAnchor: number | null = null;
+  for (let n = model.firstLine; n <= model.lastLine; n++) {
+    const line = state.doc.line(n);
+    const cells = rowCells(model, state, n);
+    if (!cells) continue;
+    cells.splice(Math.min(slot, cells.length), 0, n === model.delimLine ? ` ${marker} ` : "  ");
+    const leadText = line.text;
+    const hasLeadingPipe = /^\s*\|/.test(leadText);
+    const hasTrailingPipe = leadText.trimEnd().endsWith("|");
+    const rebuilt = rebuildRow(leadText, cells, hasLeadingPipe, hasTrailingPipe);
+    changes.push({ from: line.from, to: line.to, insert: rebuilt });
+    if (n === model.caretLine) {
+      const offset = cellContentOffset(cells, Math.min(slot, cells.length - 1));
+      caretAnchor = line.from + delta + offset;
+    }
+    delta += rebuilt.length - leadText.length;
+  }
+  if (changes.length === 0) return null;
+  return { changes, selection: { anchor: caretAnchor ?? 0 } };
+}
+
+/**
+ * Delete the caret's row.
+ *
+ * 裁决 (C-10, GFM semantics): the header + delimiter rows are structural —
+ * a table without either is not a table to any GFM parser. Deleting a body row
+ * removes exactly that row; deleting the header or the delimiter row therefore
+ * removes the *whole table* (there is no legal table left to name). A table
+ * whose caret row is structural but that has body rows still loses the body
+ * rows too — that is the honest reading of "I deleted the line that makes this
+ * a table", and a no-op would tell the user nothing.
+ */
+export function deleteTableRow(state: EditorState): TransactionSpec | null {
+  const model = editableTable(state);
+  if (!model) return null;
+  const doc = state.doc;
+  const structural = model.caretLine === model.firstLine || model.caretLine === model.delimLine;
+  if (structural) {
+    const first = doc.line(model.firstLine);
+    const last = doc.line(model.lastLine);
+    const to = model.lastLine < doc.lines ? doc.line(model.lastLine + 1).from : last.to;
+    return { changes: { from: first.from, to } };
+  }
+  const line = doc.line(model.caretLine);
+  if (model.caretLine < doc.lines) {
+    // mid-table body row: drop the row and its EOL, so no blank line is left
+    return { changes: { from: line.from, to: doc.line(model.caretLine + 1).from } };
+  }
+  // the caret row is the document's last line. Without a trailing EOL the row
+  // has none, so delete from the previous line's EOL to the row's end — leaving
+  // `from = line.from - 1` would eat the previous line's EOL too when the row
+  // IS the EOF (mid-table rows never reach here, so line.from > firstLine always).
+  const from = line.from > model.firstLine ? line.from - 1 : line.from;
+  return { changes: { from, to: line.to } };
+}
+
+/**
+ * Delete the caret's column.
+ *
+ * 裁决 (C-10): a 1-column table (`| a |\n| --- |`) is legal GFM and stays
+ * renderable, so the column floor is 1 — deleting the last column would leave
+ * a bare `|` line that parses as nothing. At the floor deleteCol is a no-op.
+ * Each row drops the same cell; the delimiter row's cell goes with it, so
+ * alignment of the surviving columns is untouched.
+ */
+export function deleteTableColumn(state: EditorState): TransactionSpec | null {
+  const model = editableTable(state);
+  if (!model) return null;
+  const maxCols = Math.max(model.caretRowCols, model.delimCols);
+  if (maxCols <= 1) return null; // 1-column floor (see 裁决 above)
+  const col = caretCol(model, state);
+  const changes: { from: number; to: number; insert: string }[] = [];
+  let delta = 0;
+  let caretAnchor: number | null = null;
+  for (let n = model.firstLine; n <= model.lastLine; n++) {
+    const line = state.doc.line(n);
+    const cells = rowCells(model, state, n);
+    if (!cells || col >= cells.length) continue;
+    cells.splice(col, 1);
+    const leadText = line.text;
+    const hasLeadingPipe = /^\s*\|/.test(leadText);
+    const hasTrailingPipe = leadText.trimEnd().endsWith("|");
+    const rebuilt = rebuildRow(leadText, cells, hasLeadingPipe, hasTrailingPipe);
+    changes.push({ from: line.from, to: line.to, insert: rebuilt });
+    if (n === model.caretLine) {
+      // land in the cell that now occupies the deleted column's slot (the
+      // neighbour), clamped to the row's new length
+      const ti = Math.min(col, cells.length - 1);
+      caretAnchor = line.from + delta + cellContentOffset(cells, ti);
+    }
+    delta += rebuilt.length - leadText.length;
+  }
+  if (changes.length === 0) return null;
+  return { changes, selection: { anchor: caretAnchor ?? 0 } };
+}
+
+/** re-export so bus/test code types against one module surface */
+export type { TableModel };
+
+/**
  * FR-ed-11 (P2): 行尾空格清理命令 — a "state → changes" function like
  * everything else in this file, so it is unit-testable without a view. The
  * *policy* (which trailing runs are content and which are dirt) lives in the

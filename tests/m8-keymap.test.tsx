@@ -32,7 +32,7 @@ import { useSettings } from "../src/app/settings";
 import { createWebBridge } from "../src/bridge/web";
 import { setBridge } from "../src/bridge/index";
 import { DEFAULT_BINDINGS, INPUT_SAFE, SUBLIME_BINDINGS, type KeyBinding } from "../src/app/keymap";
-import { mdFormattingKeymap } from "../src/editor/mdKeys";
+import { commonEditorKeymap, mdFormattingKeymap, sublimeLineKeymap } from "../src/editor/mdKeys";
 import {
   bindingsForStyle,
   displayAccelerator,
@@ -229,6 +229,11 @@ describe("Settings→键位 tab (FR-set-02)", () => {
   it("the 键位风格 select is a live control and re-points the view's intro", async () => {
     await openKeymap();
     await waitFor(() => expect(screen.getByTestId("keymap-view").textContent).toContain(t("settings.keymap.sublime")));
+    // C-09 (04 §5.5): under the sublime preset (the default) the four sublime-only
+    // editor rows are visible; the view is where the two presets' difference shows.
+    for (const key of ["keymap.cmd.moveLineAlt", "keymap.cmd.copyLineDown", "keymap.cmd.insertBlankLine"]) {
+      expect(screen.getByTestId(`km-${key}`), `sublime row missing under sublime: ${key}`).toBeTruthy();
+    }
     // the style select lives on the 设置 tab; switch back to reach it, then read
     // it *after* the switch (the body is remounted per tab, so an element
     // captured before the switch is detached and its events reach nothing)
@@ -239,6 +244,12 @@ describe("Settings→键位 tab (FR-set-02)", () => {
     expect(useSettings.getState().settings.keymapStyle).toBe("default");
     fireEvent.click(screen.getByTestId("settings-tab-keymap"));
     await waitFor(() => expect(screen.getByTestId("keymap-view").textContent).toContain(t("settings.keymap.default")));
+    // the default preset hides exactly those rows (the two other rows stay)
+    for (const key of ["keymap.cmd.moveLineAlt", "keymap.cmd.copyLineDown", "keymap.cmd.insertBlankLine"]) {
+      expect(screen.queryByTestId(`km-${key}`), `${key} must not be shown under default`).toBeNull();
+    }
+    expect(screen.getByTestId("km-keymap.cmd.deleteLine"), "shared editor rows stay under default").toBeTruthy();
+    expect(screen.getByTestId("km-keymap.cmd.moveLine"), "shared editor rows stay under default").toBeTruthy();
   });
 
   it("the global keymap resolves its table per keypress, so the style needs no restart", async () => {
@@ -293,9 +304,15 @@ describe("keymap model contract (附录 A / FR-set-02)", () => {
     const cmKeys = new Set<string>();
     for (const b of historyKeymap) if (typeof b.key === "string") cmKeys.add(b.key);
     const ownKeys = new Set<string>();
-    for (const b of mdFormattingKeymap) if (typeof b.key === "string") ownKeys.add(b.key);
+    // C-09: `sublimeLineKeymap` is a real mounted keymap (the sublime preset,
+    // which is the default keymapStyle), so its chords join the contract —
+    // every one of them is documented, and every documented chord is bound.
+    // `commonEditorKeymap` (the generic chords that survive a non-Markdown
+    // surface) is mounted unconditionally, so it joins the same contract.
+    for (const b of [...mdFormattingKeymap, ...sublimeLineKeymap, ...commonEditorKeymap])
+      if (typeof b.key === "string") ownKeys.add(b.key);
 
-    const documented = documentedEditorCmKeys();
+    const documented = documentedEditorCmKeys("sublime");
     const unbound = documented.filter((k) => !cmKeys.has(k) && !ownKeys.has(k));
     expect(unbound, "the 键位 view promises chords the editor does not bind").toEqual([]);
 

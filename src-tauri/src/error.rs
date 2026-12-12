@@ -17,6 +17,8 @@ pub enum AppError {
     #[error("{msg}")]
     #[allow(dead_code)]
     Cancelled { msg: String },
+    #[error("{msg}")]
+    BinaryFile { msg: String },
 }
 
 impl AppError {
@@ -28,6 +30,7 @@ impl AppError {
             AppError::InvalidPath { .. } => "InvalidPath",
             AppError::Io { .. } => "Io",
             AppError::Cancelled { .. } => "Cancelled",
+            AppError::BinaryFile { .. } => "BinaryFile",
         }
     }
 }

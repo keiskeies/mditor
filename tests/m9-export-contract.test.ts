@@ -158,7 +158,13 @@ describe("M9 slice 3 contract: the rules are really implemented", () => {
     expect(section()).toContain("@media print");
     const cssFn = modelSrc.slice(modelSrc.indexOf("export function builtinCss"));
     expect(cssFn).toContain("@media print");
-    expect(cssFn).toContain("page-break-inside");
+    expect(cssFn).toContain("@page");
+    // Modern break control, not the CSS 2.1 alias — see the `page-break-inside`
+    // ruling in readingLayout.ts's PAGE_BREAK_INSIDE_AVOID (kept in one surface).
+    expect(cssFn).toContain("break-inside:avoid");
+    expect(cssFn).toContain("break-after:avoid");
+    expect(cssFn).toContain("orphans:");
+    expect(cssFn).toContain("widows:");
   });
 });
 

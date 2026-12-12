@@ -34,11 +34,14 @@ import { closeBrackets, closeBracketsKeymap, autocompletion, completionKeymap } 
 import { findExtensions } from "./find/state.js";
 
 import { TAB_COLUMNS, transformPastedText } from "./frEd11Model.js";
-import { mdFormattingKeymap } from "./mdKeys.js";
+import { commonEditorKeymap, mdFormattingKeymap, sublimeLineKeymap } from "./mdKeys.js";
 import { editorTheme, mdSyntaxHighlight, fontTheme } from "./cmTheme.js";
 import { livePreviewExtension, type LiveOptions } from "./livePreview.js";
+import { codeLanguageCompletionExtension } from "./codeLanguageCompletion.js";
+import { formatBarExtension } from "./formatBar.js";
 import { writingModeExtension } from "./writingMode.js";
 import { WRITING_OFF, type WritingStyle } from "../app/writingMode.js";
+import type { KeymapStyleName } from "../app/keymapModel.js";
 import type { ViewMode } from "../app/settings.js";
 
 /** Compartments: every mode/style change is a reconfigure of the SAME view. */
@@ -54,6 +57,47 @@ export const writingCompartment = new Compartment();
  *  field must actually LEAVE the state (phase 1) before a fresh, empty
  *  HistoryState is re-added (phase 2, together with the swap itself). */
 export const historyCompartment = new Compartment();
+/** C-09 (04 §5.5): the sublime-only line chords (`Alt+↑↓`, `Mod+Shift+D`,
+ *  `Mod+Shift+Enter`) live in their own compartment so switching `keymapStyle`
+ *  is one reconfigure of the SAME view — no remount, no buffer or selection
+ *  loss. `default` mounts an empty keymap, so a style switch back and forth is
+ *  lossless. See `sublimeLineKeymap` in mdKeys.ts for the 裁决. */
+export const lineKeymapCompartment = new Compartment();
+/** 「纯文本编辑」(2026-12-09): the *document's editing surface* — the whole set of
+ *  extensions that say "this document is Markdown" (md syntax, the md formatting
+ *  keymap, the fenced-code info completion) lives in one compartment, and the
+ *  non-Markdown counterpart (a lazily-loaded native language, or plain text)
+ *  swaps in through the same reconfigure. One compartment keeps the two surfaces
+ *  mutually exclusive by construction and gives the swap a single seam. */
+export const docSurfaceCompartment = new Compartment();
+
+/** C-09: the style-resolved editor line keymap. Mounted in the constructor and
+ *  swapped by `styleEffects`; bound (not escaped) identifiers keep the
+ *  `sublimeLineKeymap` array a single known object for the contract tests. */
+export function lineKeymapFor(style: KeymapStyleName): Extension {
+  return style === "sublime" ? keymap.of(sublimeLineKeymap) : keymap.of([]);
+}
+
+/** Doc-surface extension for a Markdown document. */
+export function markdownSurface(): Extension {
+  return [
+    markdown({ base: markdownLanguage, codeLanguages: languages, addKeymap: true }),
+    keymap.of(mdFormattingKeymap),
+    codeLanguageCompletionExtension,
+  ];
+}
+
+/** Doc-surface extension for a non-Markdown document: pure text (no language
+ *  mounted yet — the async load lands through `applyLanguage` on the same
+ *  compartment). */
+export function plainSurface(): Extension {
+  return [];
+}
+
+/** Apply a new doc-surface to a mounted view (「纯文本编辑」). */
+export function applyDocSurface(view: EditorView, surface: Extension): void {
+  view.dispatch({ effects: [docSurfaceCompartment.reconfigure(surface)] });
+}
 
 /** "which mode": live adds in-editor decorations; source/split add none
  *  (split shares this very editor instance; the preview pane subscribes to it). */
@@ -66,6 +110,15 @@ export interface KernelOptions {
   mode: ViewMode;
   /** §6.4 live-mode configuration (markers treatment + image resolution) */
   live?: LiveOptions;
+  /**
+   * 「纯文本编辑」(2026-12-09): the document's path, which decides whether the
+   * editor mounts the Markdown surface or the plain-text one. Absent = untitled
+   * buffer = Markdown (FR-file-04). Callers compute the md-membership verdict
+   * through `isMarkdownForLanguage` (language.ts) so kernel and gating agree.
+   */
+  path?: string;
+  /** true when `path` (or an untitled buffer) is a Markdown document */
+  isMarkdown?: boolean;
   wordWrap: boolean;
   fontSize: number;
   lineHeight: number;
@@ -77,6 +130,13 @@ export interface KernelOptions {
    * off, which is what 默认关闭 means at the kernel level.
    */
   writing?: WritingStyle;
+  /**
+   * C-09: which editor keymap the style resolves to. Defaults to the product
+   * default (`sublime`, matching `DEFAULT_SETTINGS.keymapStyle`) so the nine
+   * hand-built literals — tests and app call sites — inherit the shipped
+   * behaviour without naming the field.
+   */
+  keymapStyle?: KeymapStyleName;
   onChange?(info: { docChanged: boolean; selectionChanged: boolean }): void;
   onCursor?(info: { line: number; col: number }): void;
   /** mirror the applied state back to the session holder (design doc §7.3) */
@@ -128,8 +188,17 @@ export function createState(opts: KernelOptions): EditorState {
       // M6: in-doc find — our own StateField + decorations (the built-in
       // `search()` panel is intentionally absent; see find/state.ts)
       findExtensions(),
-      // markdown language (fenced code gets its own sub-languages)
-      markdown({ base: markdownLanguage, codeLanguages: languages, addKeymap: true }),
+      // doc-surface compartment: the whole "is this document Markdown" answer.
+      // Markdown → md syntax + md formatting keymap + fenced-info completion;
+      // non-Markdown → plain text (the async native-language chunk reconfigures
+      // the same compartment — see applyLanguage in sessions.ts).
+      docSurfaceCompartment.of(opts.isMarkdown !== false ? markdownSurface() : plainSurface()),
+      // C-11 (04 §5.7 / 裁决 57): 桌面选区浮动格式条 — the floating tooltip bar
+      // over a non-empty same-block selection, wired through the existing
+      // edit.* bus commands (see formatBar.ts header for the 硬约束 / debounce /
+      // desktop-gate rulings). A plain static extension, no Compartment: the
+      // bar is mode- and style-independent, so nothing ever reconfigures it.
+      formatBarExtension,
       // R-09: the fold STATE lives outside the gutter compartment, permanently.
       // `foldKeymap` below is unconditional, so with 行号 off Ctrl+Shift+[ / ]
       // used to reach code that reads the fold StateField — but the field was
@@ -161,8 +230,9 @@ export function createState(opts: KernelOptions): EditorState {
       syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
       syntaxHighlighting(mdSyntaxHighlight),
       editorTheme,
-      // keymaps — formatting first so it can win over defaults
-      keymap.of(mdFormattingKeymap),
+      // keymaps — the generic editor chords first so they win over defaults;
+      // the md-only formatting chords ride inside the doc-surface compartment.
+      keymap.of(commonEditorKeymap),
       keymap.of(closeBracketsKeymap),
       keymap.of(defaultKeymap),
       keymap.of(historyKeymap),
@@ -170,6 +240,12 @@ export function createState(opts: KernelOptions): EditorState {
       keymap.of(completionKeymap),
       keymap.of(foldKeymap),
       keymap.of([indentWithTab]),
+      // C-09: the style-selected line keymap (sublime-only chords by default).
+      // Mounted after the other keymaps; CM6 resolves a chord from the *first*
+      // binding in facet order, and none of its four chords collide with an
+      // earlier one (Mod+Shift+Enter / Mod+Shift+D were unbound; the Alt-arrows
+      // repeat defaultKeymap's own commands), so array position is enough.
+      lineKeymapCompartment.of(lineKeymapFor(opts.keymapStyle ?? "sublime")),
       // observers
       EditorView.updateListener.of((u) => {
         if (!u.docChanged && !u.selectionSet) return;
@@ -193,6 +269,8 @@ export interface StyleSpec {
   lineNumbers: boolean;
   /** F-17: same optional-shape reasoning as `KernelOptions.writing`. */
   writing?: WritingStyle;
+  /** C-09: the editor line-keymap style; optional for the same reason as above. */
+  keymapStyle?: KeymapStyleName;
 }
 
 /** reconfigure effects for the current style; usable on a view *or* a state */
@@ -208,6 +286,9 @@ export function styleEffects(s: StyleSpec): StateEffect<unknown>[] {
       foldGutter(),
     ]),
     writingCompartment.reconfigure(writingModeExtension(s.writing ?? WRITING_OFF)),
+    // C-09: the line-keymap compartment follows the style. `styleEffects` is the
+    // style seam — a keymapStyle change reaches the kernel here and nowhere else.
+    lineKeymapCompartment.reconfigure(lineKeymapFor(s.keymapStyle ?? "sublime")),
   ];
 }
 

@@ -17,6 +17,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import {
+  HEADING_MARGIN_BOTTOM_EM,
+  HEADING_MARGIN_TOP_EM,
   HEADING_SCALE_EM,
   HEADING_WEIGHT,
   READING_FONT_STACK,
@@ -186,7 +188,9 @@ describe("F-07 heading scale is one scale", () => {
 
   it("the exported document mirrors the same scale", () => {
     for (const css of [builtinCss("dark"), builtinCss("light")]) {
-      expect(css).toContain(`h1,h2,h3,h4,h5,h6{line-height:1.3;margin:2em 0 .6em;font-weight:${HEADING_WEIGHT}`);
+      // C-01（《04》§5.1）: heading margins now come from the same source the preview
+      // mirrors, so the export asserts the constants, not a stale literal.
+      expect(css).toContain(`h1,h2,h3,h4,h5,h6{line-height:1.3;margin:${HEADING_MARGIN_TOP_EM}em 0 ${HEADING_MARGIN_BOTTOM_EM}em;font-weight:${HEADING_WEIGHT}`);
       for (const [tag, size] of Object.entries(HEADING_SCALE_EM)) {
         expect(css, `${tag} drifted in the export`).toContain(`${tag}{font-size:${size}em`);
       }
@@ -238,7 +242,14 @@ describe("F-07 reading face reaches the exported document", () => {
   it("bodies the reading stack, still self-contained", () => {
     for (const css of [builtinCss("dark"), builtinCss("light")]) {
       // `font:16px/1.7 <stack>` — the §5.3.2 reading size and leading in one shorthand.
-      expect(css).toMatch(new RegExp(`font:16px/1\\.7 ${READING_FONT_STACK.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}}`));
+      // The body line also carries the C-05 CJK reading declarations
+      // (`line-break`/`text-autospace`/`text-wrap`, 《04》§5.3 / 裁决 55) after the
+      // shorthand, so the font claim is pinned with a lookahead (`;` = declarations
+      // continue; `}` = the shorthand is the last one on the line) rather than by
+      // assuming it terminates the body rule.
+      expect(css).toMatch(
+        new RegExp(`font:16px/1\\.7 ${READING_FONT_STACK.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=;|})`),
+      );
       expect(css).not.toMatch(/@import|https?:/);
       expect(css).not.toMatch(/url\(/); // FR-pv-06: no font file may be fetched
     }

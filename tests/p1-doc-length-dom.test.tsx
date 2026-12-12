@@ -109,7 +109,15 @@ describe("F-12 statusbar: 中文显示字数", () => {
     const ids = Array.from(screen.getByTestId("statusbar").querySelectorAll(".statusbar__right > *")).map((el) =>
       el.getAttribute("data-testid") ?? el.getAttribute("aria-label"),
     );
-    expect(ids).toEqual(["status-cursor", "status-words", "status-encoding", "status-lang", "modeswitch", "status-zoom"]);
+    expect(ids).toEqual([
+      "status-cursor",
+      "status-words",
+      "status-reading",
+      "status-encoding",
+      "status-lang",
+      "modeswitch",
+      "status-zoom",
+    ]);
   });
 });
 
@@ -121,7 +129,7 @@ describe("§5.8 状态栏文件大小格（opt-in，默认不占常驻宽度）"
     expect(screen.queryByTestId("status-filesize")).toBeNull();
   });
 
-  it("打开后紧挨字数格显示 1024 底字节读数（ZH_DOC = 5400 字节 = 5.3 KB）", async () => {
+  it("打开后紧随阅读时长格显示 1024 底字节读数（ZH_DOC = 5400 字节 = 5.3 KB）", async () => {
     await openSeedDoc("zh.md", ZH_DOC);
     await expectCell(`1,620 ${t("status.chars")}`);
     useSettings.getState().patch({ showFileSize: true });
@@ -129,7 +137,7 @@ describe("§5.8 状态栏文件大小格（opt-in，默认不占常驻宽度）"
     // 5400/1024 = 5.27…，一位小数控到 5.3；1024 底跟 MAX_READ_BYTES(32 MiB) 同源
     expect(cell.textContent).toBe("5.3 KB");
     expect(cell.getAttribute("aria-label")).toBe(`${t("status.fileSize")} 5.3 KB`);
-    // 它是二级格：紧跟字数格，而不是一级宽度
+    // 它是二级格：紧随阅读时长格（同属 cells.words 档），而不是一级宽度
     const ids = Array.from(screen.getByTestId("statusbar").querySelectorAll(".statusbar__right > *")).map((el) =>
       el.getAttribute("data-testid") ?? el.getAttribute("aria-label"),
     );
@@ -137,6 +145,7 @@ describe("§5.8 状态栏文件大小格（opt-in，默认不占常驻宽度）"
       "status-cursor",
       "status-words",
       "status-filesize",
+      "status-reading",
       "status-encoding",
       "status-lang",
       "modeswitch",

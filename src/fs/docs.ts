@@ -226,6 +226,7 @@ export async function openFile(
     // dirty flag is derived from savedDoc — no second disk read
     const s = useSettings.getState().settings;
     editorSessions.ensure(tabId, r.text, {
+      isMarkdown: useMode.getState().supportsModes(useTabs.getState().byId(tabId)),
       mode: useMode.getState().modeFor(path),
       live: liveOptionsFor(path),
       wordWrap: s.wordWrap,
@@ -418,6 +419,7 @@ export async function reopenClosedTab(): Promise<void> {
   editorSessions.ensure(entry.id, entry.text ?? "", {
     // the mode the tab had, not the global default — a reopened 所见即所得 document
     // coming back in 源码 mode reads as if the text had changed
+    isMarkdown: useMode.getState().supportsModes({ id: entry.id, path: null, name: entry.name, dirty: entry.dirty, eol: entry.eol, bom: entry.bom }),
     mode: entry.mode,
     live: liveOptionsFor(entry.id),
     wordWrap: s.wordWrap,

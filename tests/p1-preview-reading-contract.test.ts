@@ -11,6 +11,10 @@
  *   3. `preview.css` 的文本 —— 承载容器查询、40em、`.table-scroll` 与标题左规则；
  *   4. `exportHtmlModel.builtinCss()` —— 导出的单文件必须与 app 内阅读宽度一致。
  *
+ * 自 C-01（《04》§5.1）起第 3、4 项还覆盖垂直节奏的四项（段距 / 标题间距 / hr / 页面
+ * 内边距）：预览样式表无法 import 常量，所以它写的是字面量镜像，本文件把两边的文本
+ * 都读出来互相钉死——任何一侧单独改数都会在这里先红（变异验证见末尾一节）。
+ *
  * DOM 侧（包裹节点、`data-md-col`、装饰器幂等）在 tests/p1-preview-reading-dom.test.ts。
  */
 import { describe, it, expect } from "vitest";
@@ -18,6 +22,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import {
+  BLOCK_GAP_EM,
+  DOC_PADDING,
+  HEADING_MARGIN_BOTTOM_EM,
+  HEADING_MARGIN_TOP_EM,
+  HR_MARGIN_EM,
   READING_MEASURE_EM,
   READING_WIDE_MIN_PX,
   TABLE_STACK_MAX_PX,
@@ -294,7 +303,93 @@ describe("F-06 shapes ship in preview.css", () => {
 });
 
 /* ------------------------------------------------------------------ */
-/* 3. the exported single file agrees with the app                     */
+/* 3. C-01 — 垂直节奏单一真源（《04》§5.1），两边文本互为镜像        */
+/* ------------------------------------------------------------------ */
+
+describe("C-01 vertical rhythm ships as one source, mirrored twice", () => {
+  it("preview.css mirrors the four rhythm constants as literals", () => {
+    // The stylesheet cannot import readingLayout.ts (`@container` rejects var()),
+    // so it repeats the numbers and the mirror is proved here by cross-asserting
+    // against the constants — not by restating the literals a second time.
+    expect(decl(".preview-block + .preview-block", "margin-top")).toBe(`${BLOCK_GAP_EM}em`);
+    const headingMargin = decl(".preview-doc h1", "margin")!;
+    expect(headingMargin).toBe(`${HEADING_MARGIN_TOP_EM}em 0 ${HEADING_MARGIN_BOTTOM_EM}em`);
+    expect(decl(".preview-doc hr", "margin")).toBe(`${HR_MARGIN_EM}em 0`);
+    expect(decl(".preview-doc", "padding")).toBe(
+      `${DOC_PADDING.top}px ${DOC_PADDING.x}px ${DOC_PADDING.bottom}px`,
+    );
+  });
+
+  it("h5/h6 grade by colour after the size scale flattens at h4 (C-03)", () => {
+    // 《04》§3 C-03: h4 (1.1em) is only 1.6px above the 16px body, so the weakest
+    // levels must split by ink — h5 → --fg-dim, h6 → --fg-faint (both tokens are
+    // declared in tokens.css/light.css; contrast is pinned in p0-contrast.test.ts).
+    expect(decl(".preview-doc h5", "color")).toBe("var(--fg-dim)");
+    expect(decl(".preview-doc h6", "color")).toBe("var(--fg-faint)");
+  });
+
+  it("the export interpolates the same four constants", () => {
+    for (const css of [builtinCss("dark"), builtinCss("light")]) {
+      expect(css).toContain(`padding:${DOC_PADDING.top}px ${DOC_PADDING.x}px ${DOC_PADDING.bottom}px`);
+      expect(css).toContain(`margin:${HEADING_MARGIN_TOP_EM}em 0 ${HEADING_MARGIN_BOTTOM_EM}em`);
+      expect(css).toContain(`margin:0 0 ${BLOCK_GAP_EM}em`);
+      expect(css).toContain(`margin:${HR_MARGIN_EM}em 0`);
+    }
+  });
+
+  it("fails if preview.css and the export drift apart (negative control)", () => {
+    // The mirror is proven by reading the value on each side and comparing them —
+    // not by re-asserting a literal, which would silently bless a symmetric drift.
+    // The same `rules()` reader parses both texts, so the comparison is apples to
+    // apples. A change to one copy and not the other fails here.
+    const exportRules = (theme: "dark" | "light") => rules(builtinCss(theme));
+    const exportDecl = (theme: "dark" | "light", selector: string, prop: string) => {
+      const want = norm(selector);
+      let found: string | undefined;
+      for (const r of exportRules(theme)) {
+        if (r.selector !== want) continue;
+        if (r.at !== "") continue; // the @media print main{padding:0} is a print-only override, not a drift
+        const v = r.props.get(prop);
+        if (v !== undefined) found = v;
+      }
+      return found;
+    };
+    for (const theme of ["dark", "light"] as const) {
+      expect(exportDecl(theme, "main", "padding")).toBe(
+        `${DOC_PADDING.top}px ${DOC_PADDING.x}px ${DOC_PADDING.bottom}px`,
+      );
+      // the comma group is split by the reader, so read one member of the group —
+      // the same way the preview side reads `.preview-doc h1` for its margin.
+      expect(exportDecl(theme, "h1", "margin")).toBe(
+        `${HEADING_MARGIN_TOP_EM}em 0 ${HEADING_MARGIN_BOTTOM_EM}em`,
+      );
+      expect(exportDecl(theme, "p", "margin")).toBe(`0 0 ${BLOCK_GAP_EM}em`);
+      expect(exportDecl(theme, "hr", "margin")).toBe(`${HR_MARGIN_EM}em 0`);
+    }
+    const previewValues = {
+      headingMargin: decl(".preview-doc h1", "margin")!,
+      hrMargin: decl(".preview-doc hr", "margin")!,
+      blockGap: decl(".preview-block + .preview-block", "margin-top")!,
+      docPadding: decl(".preview-doc", "padding")!,
+    };
+    const exportValues = {
+      headingMargin: exportDecl("light", "h1", "margin")!,
+      hrMargin: exportDecl("light", "hr", "margin")!,
+      blockGap: exportDecl("light", "p", "margin")!,
+      docPadding: exportDecl("light", "main", "padding")!,
+    };
+    expect(previewValues.headingMargin).toBe(exportValues.headingMargin);
+    expect(previewValues.hrMargin).toBe(exportValues.hrMargin);
+    // block gap: the preview states `margin-top: <gap>` and the export states
+    // `margin: 0 0 <gap>` — different declaration shapes (one axis vs the shorthand),
+    // so the *figure* (the last token of the export value) is what must not drift.
+    expect(previewValues.blockGap).toBe(exportValues.blockGap.split(" ").pop());
+    expect(previewValues.docPadding).toBe(exportValues.docPadding);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 4. the exported single file agrees with the app                     */
 /* ------------------------------------------------------------------ */
 
 describe("F-06 measure reaches the exported document", () => {

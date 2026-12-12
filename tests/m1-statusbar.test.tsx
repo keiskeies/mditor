@@ -101,7 +101,15 @@ describe("§4.2 statusbar readouts", () => {
     const ids = Array.from(bar().querySelectorAll(".statusbar__right > *")).map((el) =>
       el.getAttribute("data-testid") ?? el.getAttribute("aria-label"),
     );
-    expect(ids).toEqual(["status-cursor", "status-words", "status-encoding", "status-lang", "modeswitch", "status-zoom"]);
+    expect(ids).toEqual([
+      "status-cursor",
+      "status-words",
+      "status-reading",
+      "status-encoding",
+      "status-lang",
+      "modeswitch",
+      "status-zoom",
+    ]);
   });
 
   it("the document-dependent cells disappear when no tab is open", async () => {

@@ -152,6 +152,31 @@ function liveHeadingRules(): Map<string, string> {
 }
 
 /* ------------------------------------------------------------------ */
+/* WCAG contrast, read for the export's own muted ink, not for tokens  */
+/* ------------------------------------------------------------------ */
+
+/** sRGB channel → linear (WCAG 2.x). The export has no theme layer, so its h6
+ * muted ink is a flat GitHub-tone hex interpolated by builtinCss(); its
+ * contrast against the exported background is measured here. Token contrast is
+ * tests/p0-contrast.test.ts's job — that suite reads the tokens' own surfaces. */
+function lin(c: string): number {
+  const n = parseInt(c, 16) / 255;
+  return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+}
+
+const luminance = (hex: string): number =>
+  0.2126 * lin(hex.slice(1, 3)) + 0.7152 * lin(hex.slice(3, 5)) + 0.0722 * lin(hex.slice(5, 7));
+
+const contrast = (fg: string, bg: string): number =>
+  (Math.max(luminance(fg), luminance(bg)) + 0.05) / (Math.min(luminance(fg), luminance(bg)) + 0.05);
+
+/** h6's `color` as emitted by builtinCss() — the ink the AA floor is read on. */
+const mutedOf = (css: string) => /h6\{font-size:1em;color:(#[0-9a-f]{6})\}/.exec(css)?.[1] ?? "";
+
+/** the exported `body` background — the surface that ink is actually read on. */
+const bgOf = (css: string) => /body\{[^}]*?background:(#[0-9a-f]{6})/.exec(css)?.[1] ?? "";
+
+/* ------------------------------------------------------------------ */
 /* 1. the rule's numbers are published, not restated                   */
 /* ------------------------------------------------------------------ */
 
@@ -293,7 +318,11 @@ describe("标题墨色不是强调色 (《01》§5.3.5 覆盖《00》§6.4「acc
       expect(color, `h${level} is painted with the emphasis hue`).not.toMatch(/--accent|--syn-link|--syn-heading/);
     }
     expect(decl(".preview-doc .mditor-h", "color")).toBe("var(--fg)");
-    expect(decl(".preview-doc h6", "color")).toBe("var(--fg-dim)");
+    // C-03（《04》§3/§5.1）：h5/h6 在字号压平后用颜色继续分级——h6 从 --fg-dim 再降一级
+    // 到 --fg-faint，与 h5 保持可辨差；对比度由 p0-contrast.test.ts 同族断言（暗 4.88、
+    // 亮 4.55，均 ≥ AA）。
+    expect(decl(".preview-doc h6", "color")).toBe("var(--fg-faint)");
+    expect(decl(".preview-doc h5", "color")).toBe("var(--fg-dim)");
   });
 
   it("paints no exported heading with the accent constant", () => {
@@ -309,6 +338,28 @@ describe("标题墨色不是强调色 (《01》§5.3.5 覆盖《00》§6.4「acc
       expect(group).not.toContain(accent.dark);
       expect(group).not.toContain(accent.light);
     }
+  });
+
+  it("grades the weakest exported headings with the theme's own ink, not a new hex (C-03)", () => {
+    // C-03（《04》§3/§5.1）: the preview splits h5 → --fg-dim and h6 → --fg-faint; the
+    // export has no theme layer to inherit tokens from, so it dims only the single
+    // weakest step (h6) with its own flat `muted` ink — no export-local colour beyond
+    // the two audited palettes, which is why h5 carries no extra colour of its own.
+    const dark = builtinCss("dark");
+    const light = builtinCss("light");
+    expect(light).toMatch(/h6\{font-size:1em;color:#6e7781\}/);
+    expect(dark).toMatch(/h6\{font-size:1em;color:#8b949e\}/);
+    expect(light).toMatch(/h5\{font-size:1em\}/);
+    expect(dark).toMatch(/h5\{font-size:1em\}/);
+    // the exported muted ink is not the theme's ink nor an invented colour: it is
+    // builtinCss()'s own flat GitHub-tone muted hex, one per theme (dark #8b949e,
+    // light #6e7781), because the export has no token layer to inherit from. The
+    // light value coincides with light.css's --fg-faint, but that is template-against-
+    // token coincidence, not a shared pipeline — semantics are independent. Contrast
+    // is measured on the ink and background the export actually emits, both floors
+    // ≥ AA 4.5 against whatever the template's flat muted tones are.
+    expect(contrast(mutedOf(light), bgOf(light))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(mutedOf(dark), bgOf(dark))).toBeGreaterThanOrEqual(4.5);
   });
 
   it("paints no live heading with the accent or a syntax token", () => {

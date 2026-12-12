@@ -208,7 +208,8 @@ describe("F-18 printActiveDoc: one document, two sinks", () => {
     expect(p.hasMain).toBe(true);
     // F-07/规则 19's reading font, and 规则 8's print rules carried along for free
     expect(p.css).toContain("@media print");
-    expect(p.css).toContain("page-break-inside");
+    expect(p.css).toContain("break-inside:avoid");
+    expect(p.css).toContain("orphans:");
   });
 
   it("embeds local images as data URLs, the same bytes the export writes", async () => {

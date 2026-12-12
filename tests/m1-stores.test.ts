@@ -90,6 +90,25 @@ describe("mode slice", () => {
     useSettings.getState().patch({ defaultViewMode: "source" });
     expect(useMode.getState().modeFor("k1")).toBe("live");
   });
+
+  it("refusing a mode switch on a plain-text doc does not leak into the global default", () => {
+    // 「纯文本编辑」: a `.js` document is plain text by default (not in the md
+    // extension list, so `supportsModes` is false). `setMode` must *stay in
+    // source* AND leave `defaultViewMode` untouched — a keyboard chord would
+    // otherwise flip every Markdown document's startup mode as a side effect of
+    // the refusal.
+    useTabs.setState({
+      tabs: [{ id: "t1", path: "/f.js", name: "f.js", dirty: false, eol: "lf", bom: false }],
+      activeId: "t1",
+    });
+    useSettings.getState().patch({ defaultViewMode: "split" });
+    useMode.getState().setActiveDoc("t1");
+    expect(useMode.getState().supportsModes(useTabs.getState().byId("t1"))).toBe(false);
+    useMode.getState().setMode("live");
+    expect(useMode.getState().mode).toBe("source");
+    expect(useSettings.getState().settings.defaultViewMode).toBe("split");
+    expect(useMode.getState().perDoc["t1"]).toBeUndefined();
+  });
 });
 
 describe("ui slice", () => {

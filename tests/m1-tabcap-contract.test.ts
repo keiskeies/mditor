@@ -131,11 +131,12 @@ describe("FR-tab-02 actions are real commands, not dead code", () => {
   });
 });
 
-describe("§4.2 statusbar right end is complete", () => {
-  it("行列 / 字数 / 编码 / 语言 / 模式 / 缩放 all render", () => {
+describe("§4.2/§5.8 statusbar right end is complete", () => {
+  it("行列 / 字数 / 阅读时长 / 编码 / 语言 / 模式 / 缩放 all render", () => {
     for (const id of [
       "status-cursor",
       "status-words",
+      "status-reading",
       "status-encoding",
       "status-lang",
       "modeswitch",
@@ -147,8 +148,11 @@ describe("§4.2 statusbar right end is complete", () => {
   it("the zoom cell is a live readout that resets like Ctrl+Alt+0, never a dead label", () => {
     expect(statusSrc).toMatch(/fontSize \/ DEFAULT_FONT_SIZE/);
     expect(statusSrc).toMatch(/runCommand\("view\.zoomReset"\)/);
-    // FR-file-15 is the source of truth for 语言, not a hard-coded extension list
-    expect(statusSrc).toMatch(/isMarkdownDoc\(activeTab\?\.path, fileExtensions\)/);
+    // FR-file-15 is the source of truth for 语言, not a hard-coded extension list:
+    // the cell resolves the real filename through languageNameForPath (which
+    // delegates the Markdown verdict to isMarkdownForLanguage(path, extensions)).
+    expect(statusSrc).toMatch(/languageNameForPath\(tab\.path, extensions\)/);
+    expect(statusSrc).toMatch(/LanguageCell tab=\{activeTab\} extensions=\{fileExtensions\}/);
     // …and for 编码: the cell prints the tab's detected facts, so it cannot be a label
     expect(statusSrc).toMatch(/encodingLabel\(activeTab\)/);
   });

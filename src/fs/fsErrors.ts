@@ -29,6 +29,7 @@ const CODE_MESSAGE_KEY: Record<string, string> = {
   TooLarge: "error.tooLarge",
   InvalidPath: "error.invalidPath",
   Io: "error.io",
+  BinaryFile: "error.binary",
 };
 
 /**

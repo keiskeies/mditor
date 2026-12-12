@@ -44,6 +44,13 @@ export interface Settings {
   renderMath: boolean;
   enableRawHtml: boolean;
   imagePasteDir: string;
+  /**
+   * 「纯文本编辑」(2026-12-09): which extensions count as **Markdown** — the
+   * verdict that unlocks split/live, the preview and the md-only format
+   * commands for a document. It no longer filters the file tree or quick-open
+   * (every file is shown there now); a file outside this list still opens and
+   * edits as plain text.
+   */
   fileExtensions: string[];
   /** FR-file-03: max simultaneously open tabs (1..300, default 25) */
   maxTabs: number;

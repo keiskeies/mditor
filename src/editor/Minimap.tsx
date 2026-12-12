@@ -47,12 +47,15 @@ import { useMode } from "../app/stores.js";
 import { t } from "../i18n/index.js";
 import {
   MINIMAP_HOVER_TRANSITION_MS,
+  MINIMAP_INK_ALPHA,
   MINIMAP_INK_DEBOUNCE_MS,
+  MINIMAP_MAX_DPR,
   MINIMAP_SLIDER_BORDER_IDLE_PCT,
   MINIMAP_SLIDER_BORDER_OPACITY_IDLE,
   MINIMAP_SLIDER_OPACITY_HOVER,
   MINIMAP_SLIDER_OPACITY_IDLE,
   MINIMAP_WIDTH_PX,
+  inkMetricsFor,
 } from "./minimapGeometry.js";
 import {
   blockKindPerLine,
@@ -153,15 +156,17 @@ export function paletteFromTokens(tk: MinimapTokens): MinimapPalette {
       bg,
       ink: {
         blank: "transparent",
-        text: mix(bg, fg, 0.34),
-        heading: mix(bg, syntax, 0.8),
-        code: mix(bg, code, 0.3),
-        list: mix(bg, fg, 0.42),
-        quote: mix(bg, quote, 0.45),
-        rule: mix(bg, fg, 0.2),
-        table: mix(bg, fg, 0.26),
-        math: mix(bg, accent, 0.4),
-        html: mix(bg, fg, 0.18),
+        // The kinds are told apart by their *texture* (rail, bullet, hairline, bracket),
+        // so the alphas stay in the narrow band the §5.1 row states — see MINIMAP_INK_ALPHA.
+        text: mix(bg, fg, MINIMAP_INK_ALPHA.text),
+        heading: mix(bg, syntax, MINIMAP_INK_ALPHA.heading),
+        code: mix(bg, code, MINIMAP_INK_ALPHA.code),
+        list: mix(bg, fg, MINIMAP_INK_ALPHA.list),
+        quote: mix(bg, quote, MINIMAP_INK_ALPHA.quote),
+        rule: mix(bg, fg, MINIMAP_INK_ALPHA.rule),
+        table: mix(bg, fg, MINIMAP_INK_ALPHA.table),
+        math: mix(bg, accent, MINIMAP_INK_ALPHA.math),
+        html: mix(bg, fg, MINIMAP_INK_ALPHA.html),
       },
     },
     // The slider's two halves are coloured, not opacity-modulated: the *fill* is the
@@ -297,21 +302,22 @@ export function Minimap({ tabId, view, docText }: MinimapProps) {
     setPalette((prev) =>
       prev.colors.bg === pal.colors.bg && prev.sliderFillHover === pal.sliderFillHover ? prev : pal,
     );
-    const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2.5));
-    const bw = Math.max(1, Math.round(pw * dpr));
-    const bh = Math.max(1, Math.round(ph * dpr));
-    if (canvas.width !== bw) canvas.width = bw;
-    if (canvas.height !== bh) canvas.height = bh;
+    const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, MINIMAP_MAX_DPR));
+    // One source for the lattice: the same metrics object sizes the canvas, builds the
+    // model's columns and drives the paint pass, so the picture cannot be laid out for a
+    // resolution the canvas it lands in does not have (ruling 60).
+    const ink = inkMetricsFor(pw, ph, dpr);
+    if (canvas.width !== ink.canvasW) canvas.width = ink.canvasW;
+    if (canvas.height !== ink.canvasH) canvas.height = ink.canvasH;
     // jsdom hands back a null context for <canvas>: the model and the slider are still
     // built (and asserted by tests), there is simply nothing to draw into.
     const ctx = canvas.getContext("2d");
-    if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     if (!view || ph <= 0) {
       modelRef.current = null;
       if (ctx) {
         ctx.fillStyle = pal.colors.bg;
-        ctx.fillRect(0, 0, pw, ph);
+        ctx.fillRect(0, 0, ink.canvasW, ink.canvasH);
       }
       return;
     }
@@ -333,9 +339,14 @@ export function Minimap({ tabId, view, docText }: MinimapProps) {
       heights: m.heights,
       blockKinds: kinds,
       levels,
+      metrics: ink,
+      // the picture's vertical axis is capped at the same compression the 82-column lattice
+      // applies horizontally; without it a short doc's `scale = 1` stretches the pitch and
+      // every word reads as a vertical bar
+      charWidthPx: view.defaultCharacterWidth || 0,
     });
     modelRef.current = model;
-    if (ctx) paintMinimapInk(ctx, model, pal.colors, pw);
+    if (ctx) paintMinimapInk(ctx, model, pal.colors, ink);
   }, [view, readSnapshot]);
 
   // ink rebuild after an edit / tab switch / remount — debounced, because the document

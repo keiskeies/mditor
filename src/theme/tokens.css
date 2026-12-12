@@ -84,7 +84,13 @@
   --font-mono: Consolas, "JetBrains Mono", "Cascadia Mono", Menlo, "DejaVu Sans Mono", monospace;
   /* §5.3.2 「预览正文 | … | 阅读态」. The reading stack is its own token because the
      chrome stack is tuned for 13px labels, not for 16px prose (F-07). Primitive like
-     the two above: a palette switch changes ink, never typeface. */
+     the two above: a palette switch changes ink, never typeface.
+
+     字体边界（《04》§5.3「字体问题单列」）：栈首的思源黑体 / Noto Sans CJK 在 Windows
+     默认不预装，所以主力平台（Windows/WebView2）实际落到 Microsoft YaHei —— 一款
+     没有为中西混排调过的字体。不随包分发字体（+40–80MB 体积不在评估范围），接受
+     系统回退并写明：阅读字体的保证边界是「预览与导出两阅读面字形一致」，不是「某一
+     款特定字体一定出现」。readingLayout.ts 的 READING_FONT_STACK 注释与此一致。 */
   --font-read: "Source Han Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
 
   --ed-font-size: 14px;

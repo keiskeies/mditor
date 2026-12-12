@@ -118,8 +118,30 @@ const focusPlugin = ViewPlugin.define((view) => new FocusPlugin(view), {
  * Idle` precedes the listener loop in `EditorView.update`), so dispatching here is legal.
  * The delta test is also what keeps this off the scroll path: with no layout to measure,
  * jsdom reports 0 for every figure, the delta is 0, and nothing is dispatched.
+ *
+ * C-07 (《04》§5.4「IME 组合态保护」): the `composing` guard below is the whole fix. IME
+ * composition (拼音) produces a `docChanged` per keystroke, so without the guard the caret
+ * line is re-centred *before* the candidate word is confirmed — 打「shang」期间视图反复跳动,
+ * the exact "input-time view jumping" iA Writer's Chinese users complain about most
+ * (《04》C-07 竞品对照, 二手). This is a Chinese-user-only defect, but for them it is
+ * guaranteed to happen on every composition, every day. The second parameter exists only so
+ * the gate's two branches are unit-assertable (the same reason `typewriterScrollDelta`
+ * accepts numbers: jsdom has no layout); production callers never pass it, so it cannot
+ * change runtime behaviour.
  */
-export function typewriterRecentre(update: ViewUpdate): void {
+export function typewriterRecentre(update: ViewUpdate, composing: boolean = update.view.composing): void {
+  // C-07《04》§5.4: 组合态不重排, 等 compositionend.
+  // 判据为什么是 `view.composing` 而不是别的:
+  //  - ViewUpdate 没有 `compositionChanged`/`composing` 字段 —— `@codemirror/view` 的
+  //    ViewUpdate 类型只有 viewportChanged/docChanged/selectionSet/… (dist/index.d.ts),
+  //    组合态标志的唯一公开真相源是 `EditorView.composing` (getter, 读 inputState)。
+  //  - 不取 `compositionStarted`: 它在「组合已开始但还没产生任何变更」时也为 true
+  //    (Android 上点一下光标就会置位), 用它会把组合开始那一下的光标移动也拦掉,
+  //    比「只拦 docChanged 导致的居中」更宽, 与 §5.4 的用意不符。
+  //  - 组合「结束」那一下: compositionend 把 inputState.composing 置 -1 (dist/index.js
+  //    observers.compositionend), 所以确认上屏那一次 docChanged 到达时 composing 已复位,
+  //    不受此守卫约束 —— 光标已落在候选词确认后的位置, 重居中一次正是「确认后归位」。
+  if (composing) return;
   const before = update.startState.selection.main.head;
   const after = update.state.selection.main.head;
   const lineMoved =

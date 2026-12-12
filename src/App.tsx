@@ -3,6 +3,7 @@ import { bridge } from "./bridge";
 import { useSettings, applyFontTokens, DEFAULT_FONT_SIZE } from "./app/settings";
 import { applyTheme, nextTheme, useTheme } from "./app/themeMode";
 import { useUi, useTabs, useMode, syncUiFromSettings } from "./app/stores";
+import { isActiveMdDoc } from "./app/mdDocGate";
 // `runCommand` left with the FR-tab-04 handler below (the shell queue is the
 // authority now, not a command with a path argument), so it is no longer imported.
 import { commands } from "./app/commands";
@@ -20,8 +21,8 @@ import {
 import { restoreDrafts } from "./fs/draftsRestore";
 import { pushWindowTitle } from "./fs/dirtyGuard";
 import { registerExportCommands } from "./fs/exportHtml";
-import { setTreeExtensionsProvider, useTree } from "./fs/tree";
-import { setQuickExtensionsProvider, useQuick } from "./fs/quickOpen";
+import { useTree } from "./fs/tree";
+import { useQuick } from "./fs/quickOpen";
 import { registerTreeCommands } from "./fs/fsCommands";
 import { scheduleExternalCheck } from "./fs/externalChanges";
 import { MenuBar } from "./panels/menuBar";
@@ -62,9 +63,23 @@ function registerViewCommands(): void {
   // palette and the 视图 menu; it stays available with no document open.
   commands.register({ id: "view.settings", titleKey: "cmd.settings", run: () => useUi.getState().setQuickPanel("settings") });
   commands.register({ id: "view.toggleSidebar", titleKey: "cmd.toggleSidebar", run: () => useUi.getState().toggleSidebar() });
+  // 「纯文本编辑」: split/live are Markdown-only surfaces. On a plain-text doc
+  // these stay visible but greyed (FR-nav-06) — `setMode` itself refuses the
+  // switch (stores.ts), so this only wires the command-bus affordance.
+  const mdDoc = () => isActiveMdDoc();
   commands.register({ id: "view.modeSource", titleKey: "cmd.modeSource", run: () => useMode.getState().setMode("source") });
-  commands.register({ id: "view.modeSplit", titleKey: "cmd.modeSplit", run: () => useMode.getState().setMode("split") });
-  commands.register({ id: "view.modeLive", titleKey: "cmd.modeLive", run: () => useMode.getState().setMode("live") });
+  commands.register({
+    id: "view.modeSplit",
+    titleKey: "cmd.modeSplit",
+    run: () => useMode.getState().setMode("split"),
+    enabled: mdDoc,
+  });
+  commands.register({
+    id: "view.modeLive",
+    titleKey: "cmd.modeLive",
+    run: () => useMode.getState().setMode("live"),
+    enabled: mdDoc,
+  });
   commands.register({
     id: "view.themeToggle",
     titleKey: "cmd.themeToggle",
@@ -209,11 +224,12 @@ export function App() {
     registerViewCommands();
   }, []);
 
-  // FR-file-02: the extension filter (settings) drives tree + quick-open
-  useMemo(() => {
-    setTreeExtensionsProvider(() => useSettings.getState().settings.fileExtensions);
-    setQuickExtensionsProvider(() => useSettings.getState().settings.fileExtensions);
-  }, []);
+  // 「纯文本编辑」(2026-12-09): the tree and quick-open index show *every* file —
+  // they are where a non-Markdown text file is discovered, and the former extension
+  // filter would hide exactly that. `fileExtensions` still decides the
+  // Markdown-vs-plain verdict (`isMarkdownForLanguage`), just not visibility, so
+  // the provider wiring below is deliberately gone. (The setters remain exported
+  // for the tests that pin the markdown-surface contract via the same seam.)
 
   useEffect(() => {
     // FR-set-01: settings keys whose consumers live in other stores are applied

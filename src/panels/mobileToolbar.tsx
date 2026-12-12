@@ -124,21 +124,29 @@ export function MobileToolbar() {
             「模式按钮 aria-label」). The 1/2/3 they replace meant nothing without
             the legend that only existed in the menu bar. */}
         <div className="mob-toolbar__modes" role="group" aria-label={t("status.modeGroup")}>
-          {MODES.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className={`mob-toolbar__mode ${mode === m.id ? "active" : ""}`}
-              data-testid={`mob-mode-${m.id}`}
-              data-on={mode === m.id ? "1" : "0"}
-              onClick={() => runCommand(m.cmd)}
-              aria-label={t(m.labelKey)}
-              aria-pressed={mode === m.id}
-              title={t(m.labelKey)}
-            >
-              <Icon kind={m.icon} size={MOB_ICON_PX} />
-            </button>
-          ))}
+          {MODES.map((m) => {
+            // 「纯文本编辑」: split/live are Markdown-only surfaces; on a plain
+            // text doc they are greyed like the desktop modeswitch (FR-nav-06).
+            const enabled = commands.isEnabled(m.cmd);
+            return (
+              <button
+                key={m.id}
+                type="button"
+                className={`mob-toolbar__mode ${mode === m.id ? "active" : ""}`}
+                data-testid={`mob-mode-${m.id}`}
+                data-on={mode === m.id ? "1" : "0"}
+                data-enabled={enabled ? "1" : "0"}
+                disabled={!enabled}
+                aria-disabled={!enabled}
+                onClick={() => enabled && runCommand(m.cmd)}
+                aria-label={t(m.labelKey)}
+                aria-pressed={mode === m.id}
+                title={t(m.labelKey)}
+              >
+                <Icon kind={m.icon} size={MOB_ICON_PX} />
+              </button>
+            );
+          })}
         </div>
 
         {/* Save */}

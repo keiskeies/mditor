@@ -233,7 +233,10 @@
    stays constant while the absolute width grows with the type.
    The padding stays in this file (not a custom property) because
    tests/p0-theme-tokens.test.ts reads this stylesheet as a *consumer* of the theme
-   layer: every `var(--…)` here must be a declared theme token. */
+   layer: every `var(--…)` here must be a declared theme token. The values are the
+   literal mirror of `DOC_PADDING` { top: 24, x: 48, bottom: 96 }（readingLayout.ts,
+   C-01《04》§5.1）; the export interpolates that constant, and the contract test pins
+   this text against it. */
 .preview-doc {
   padding: 24px 48px 96px;
   max-width: 100%;
@@ -248,6 +251,15 @@
   font-size: calc((var(--ed-font-size) + 2px) * var(--preview-font-scale, 1));
   line-height: 1.7;
   word-wrap: break-word;
+  /* C-05 CJK 排版两项（《04》§5.3 / 裁决 55）。前者是「必做、无代价」的避头尾：
+     `line-break: strict` 收紧禁则（行首禁标点悬挂、行尾禁开括号），不改变字宽/
+     字号/行高/栅格，所以预览与直出编辑器都不受影响（编辑器吃 CodeMirror 自己的
+     渲染，不吃这条 CSS）；后者是探针实证后才交付的中西文自动间距——autospace-probe
+     在本机 Chromium 158 实测 +2/+4px 且负控 none 归零。两者都是阅读面（预览与
+     导出）的间距/断行声明，值以字面镜像钉在 readingLayout.ts（CJK_* 常量，裁决
+     19），契约测试 p10 读两边文本互钉 — 样式表因 @container 无法 import。 */
+  line-break: strict;
+  text-autospace: normal;
 }
 /* 「居中排版」: the cap plus the centring are one decision, so they live in one class.
    Below 520px the pane is narrower than 40em of our own type (16px × 40 = 640px), so
@@ -268,12 +280,17 @@
 .preview-block {
   margin: 0;
 }
+/* 块间节奏 = `BLOCK_GAP_EM`（readingLayout.ts，C-01《04》§5.1）的字面镜像：这份样式表
+   无法 import 那个常量（@container 条件拒绝 var()），所以契约测试读这里与导出模板
+   （builtinCss 的 `margin:0 0 1em`）两边的文本互相钉死——两侧任何一边改数都会先红。 */
 .preview-block + .preview-block {
-  margin-top: 0.9em;
+  margin-top: 1em;
 }
 
 /* headings — §5.3.5: a heading is *not* a link, so it keeps the body colour and
-   carries its weight/size instead of the accent hue. */
+   carries its weight/size instead of the accent hue. The group margin below is the
+   literal mirror of `HEADING_MARGIN_TOP_EM` / `HEADING_MARGIN_BOTTOM_EM`
+   (readingLayout.ts, C-01《04》§5.1); the export interpolates the same two constants. */
 .preview-doc .mditor-h,
 .preview-doc h1,
 .preview-doc h2,
@@ -284,7 +301,7 @@
   font-weight: 600;
   line-height: 1.3;
   color: var(--fg);
-  margin: 1.2em 0 0.5em;
+  margin: 1.6em 0 0.6em;
   scroll-margin-top: 8px;
 }
 /* F-06: 「h1/h2 可加 2px accent 左规则」 replaces the old `border-bottom`, which made the
@@ -304,7 +321,12 @@
 }
 .preview-doc h3 { font-size: 1.25em; }
 .preview-doc h4 { font-size: 1.1em; }
-.preview-doc h5, .preview-doc h6 { font-size: 1em; color: var(--fg-dim); }
+/* C-03（《04》§3/§5.1）：字号级差在 h4 之后压平——16px 正文下 h4（1.1em）只比正文大
+   1.6px、与 h5 也只差 1.6px，低于一眼可辨的阈值。此后靠颜色分级：h5 降一级到
+   `--fg-dim`，h6 再降一级到 `--fg-faint`（亮/暗两主题都已声明的语义令牌；对比度
+   p0-contrast.test.ts 同族断言：暗 4.88:1、亮 4.55:1，均 ≥ AA 4.5:1）。 */
+.preview-doc h5 { font-size: 1em; color: var(--fg-dim); }
+.preview-doc h6 { font-size: 1em; color: var(--fg-faint); }
 
 /* inline */
 .preview-doc strong { font-weight: 700; }
@@ -327,7 +349,9 @@
   height: 1px;
   border: 0;
   background: var(--border);
-  margin: 1.4em 0;
+  /* = `HR_MARGIN_EM`（readingLayout.ts，C-01《04》§5.1）的字面镜像，理由同
+     `.preview-block + .preview-block`——样式表读不到常量，契约测试读两边的文本。 */
+  margin: 1.75em 0;
 }
 
 /* blockquote */

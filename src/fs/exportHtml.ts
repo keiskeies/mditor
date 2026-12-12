@@ -15,6 +15,7 @@ import { commands } from "../app/commands.js";
 import { useSettings } from "../app/settings.js";
 import { resolveTheme } from "../app/themeMode.js";
 import { useTabs, useUi } from "../app/stores.js";
+import { isActiveMdDoc } from "../app/mdDocGate.js";
 import { t, getLang } from "../i18n/index.js";
 import { renderFullHtml, type PreviewLabels } from "../preview/renderer.js";
 import { previewOptionsFor } from "../preview/options.js";
@@ -53,6 +54,9 @@ export function registerExportCommands(): void {
     titleKey: "cmd.exportHtml",
     run: () => void runExportCommand(),
     enabled: () => {
+      // 「纯文本编辑」: exporting renders Markdown→HTML, so a plain-text doc has
+      // no export surface — grey the row rather than let it fail (FR-nav-06).
+      if (!isActiveMdDoc()) return false;
       const st = useTabs.getState();
       const tab = st.activeId ? st.byId(st.activeId) : null;
       return !!tab?.path;
@@ -62,7 +66,7 @@ export function registerExportCommands(): void {
     id: "view.printDoc",
     titleKey: "cmd.print",
     run: () => void runPrintCommand(),
-    enabled: () => !!useTabs.getState().activeId,
+    enabled: () => isActiveMdDoc() && !!useTabs.getState().activeId,
   });
 }
 
@@ -154,6 +158,9 @@ export async function exportActiveHtml(): Promise<ExportResult> {
   if (!id) return { ok: false, reason: "untitled" };
   const tab = st.byId(id);
   if (!tab?.path) return { ok: false, reason: "untitled" };
+  // 「纯文本编辑」: the export pipeline renders Markdown, so a plain-text doc is
+  // refused at the pipeline entry too (belt behind the command-gate braces).
+  if (!isActiveMdDoc()) return { ok: false, reason: "not-markdown" };
 
   const built = await buildActiveExport();
   if (!built) return { ok: false, reason: "untitled" };
@@ -220,7 +227,7 @@ export interface PrintResult {
   ok: boolean;
   inlinedImages?: number;
   missedImages?: number;
-  reason?: "no-document" | "unavailable";
+  reason?: "no-document" | "unavailable" | "not-markdown";
 }
 
 /**
@@ -296,6 +303,9 @@ function nextFrame(win: Window, cb: () => void): void {
  * filename to invent behind the user's back.
  */
 export async function printActiveDoc(): Promise<PrintResult> {
+  // 「纯文本编辑」: same belt-and-braces gate as the export — printing renders
+  // Markdown, so a plain-text doc has no printable surface.
+  if (!isActiveMdDoc()) return { ok: false, reason: "not-markdown" };
   const built = await buildActiveExport();
   if (!built) return { ok: false, reason: "no-document" };
   if (!(await printHtmlDocument(built.html))) return { ok: false, reason: "unavailable" };

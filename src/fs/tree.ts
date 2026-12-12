@@ -5,7 +5,6 @@
  */
 import { create } from "zustand";
 import { bridge, type FsEntry } from "../bridge/index.js";
-import { extname } from "./pathUtil.js";
 
 export interface TreeNode {
   name: string;
@@ -20,12 +19,19 @@ export function toNode(e: FsEntry): TreeNode {
   return { name: e.name, path: e.path, dir: e.dir, expanded: false, loaded: false, children: null };
 }
 
-/** FR-file-02: directories always visible; files filtered by extension list. */
-export function keepEntry(e: FsEntry, exts: string[]): boolean {
-  if (e.dir) return true;
-  return exts.includes(extname(e.name));
+/**
+ * 「纯文本编辑」(2026-12-09): every file is shown, whatever its extension —
+ * the tree is the place where non-Markdown text files are *discovered*, so an
+ * extension filter here would hide exactly the files this feature opened up.
+ * Directories always; files always. The former extension filter now drives only
+ * the Markdown-vs-plain verdict (`isMarkdownForLanguage`), not visibility.
+ * A binary file stays safe because opening it is refused (`readFile`'s NUL
+ * probe) — visibility and editability are two different gates.
+ */
+export function keepEntry(e: FsEntry, _exts?: string[]): boolean {
+  void _exts; // retained signature for callers that still pass the list
+  return true;
 }
-
 /** Rust already sorts dir-first + natural; re-sort defensively (also used by tests). */
 export function sortNodes(v: TreeNode[]): TreeNode[] {
   return [...v].sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name, undefined, { numeric: true }) : a.dir ? -1 : 1));
@@ -190,9 +196,8 @@ export const useTree = create<TreeStore>()((set, get) => ({
     if (!root) return;
     set({ loading: true, error: null });
     try {
-      const exts = fileExts();
       const entries = await bridge().listDir(root);
-      set({ nodes: sortNodes(entries.filter((e) => keepEntry(e, exts)).map(toNode)), loading: false, truncated: false });
+      set({ nodes: sortNodes(entries.filter((e) => keepEntry(e)).map(toNode)), loading: false, truncated: false });
     } catch (e) {
       set({ nodes: [], loading: false, error: String((e as Error).message ?? e) });
     }
@@ -212,8 +217,7 @@ export const useTree = create<TreeStore>()((set, get) => ({
     }
     try {
       const entries = await bridge().listDir(dirPath);
-      const exts = fileExts();
-      const kids = sortNodes(entries.filter((e) => keepEntry(e, exts)).map(toNode));
+      const kids = sortNodes(entries.filter((e) => keepEntry(e)).map(toNode));
       set((s) => ({
         nodes: s.nodes ? mapNode(s.nodes, dirPath, (n) => ({ ...n, expanded: true, loaded: true, children: kids })) : s.nodes,
       }));
@@ -225,8 +229,7 @@ export const useTree = create<TreeStore>()((set, get) => ({
   },
 
   addEntry(parentPath, entry) {
-    const exts = fileExts();
-    if (!keepEntry(entry, exts)) return;
+    if (!keepEntry(entry)) return;
     set((s) => {
       if (!s.nodes) return s;
       if (!parentPath || parentPath === s.rootPath) {
@@ -269,11 +272,10 @@ export const useTree = create<TreeStore>()((set, get) => ({
       await get().loadRoot();
       return;
     }
-    const exts = fileExts();
     for (const dir of targets) {
       try {
         const entries = await bridge().listDir(dir);
-        const kids = sortNodes(entries.filter((e) => keepEntry(e, exts)).map(toNode));
+        const kids = sortNodes(entries.filter((e) => keepEntry(e)).map(toNode));
         set((st) => ({ nodes: st.nodes ? mapNode(st.nodes, dir, (n) => ({ ...n, loaded: true, expanded: true, children: kids })) : st.nodes }));
       } catch {
         /* dir vanished: leave as-is; a later refresh will fix it */
@@ -281,12 +283,3 @@ export const useTree = create<TreeStore>()((set, get) => ({
     }
   },
 }));
-
-/** extension filter comes from settings; injected to keep this module store-only */
-let extsProvider: () => string[] = () => ["md", "markdown", "mdown", "mdx", "txt"];
-export function setTreeExtensionsProvider(fn: () => string[]): void {
-  extsProvider = fn;
-}
-function fileExts(): string[] {
-  return extsProvider();
-}

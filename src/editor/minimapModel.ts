@@ -20,17 +20,24 @@
  * of lines merge until each row is at least `MINIMAP_MIN_ROW_H` tall and the row
  * count fits `MINIMAP_MAX_ROWS`. Dropping lines would make the picture lie about
  * the document's shape.
+ *
+ * Third, ruling 60: **a row says *which columns* are inked, not where pixels go.**
+ * Rows carry column extents and a per-column occupancy mask; the paint pass converts
+ * columns to device pixels with the metrics of the canvas it is drawing into. That
+ * separation is what lets the lattice be one device pixel wide (the only width that
+ * leaves daylight between two glyphs) without the layout caring about resolution.
  */
 import {
+  cellEdge,
   MINIMAP_COLS,
-  MINIMAP_MARK_W,
   MINIMAP_MAX_ROWS,
   MINIMAP_MIN_ROW_H,
-  MINIMAP_PAD_X,
   MINIMAP_ROW_FLOOR,
   MINIMAP_SLIDER_MIN_H,
-  MINIMAP_WIDTH_PX,
-  cellW,
+  defaultInkMetrics,
+  stripeCssPx,
+  uniformScale,
+  type MinimapInkMetrics,
 } from "./minimapGeometry.js";
 import type { Block, BlockType } from "../preview/blocks.js";
 
@@ -90,24 +97,24 @@ const RE_TABLE_ROW = /^\s*\|.*\|\s*$/;
 const RE_HTML_LINE = /^ {0,3}<(?:[/!?a-zA-Z])/;
 
 /** Ink cells for a string, counting CJK / full-width glyphs as two cells. */
-export function inkCells(s: string): number {
+export function inkCells(s: string, cols = MINIMAP_COLS): number {
   let n = 0;
   for (const ch of s) {
     n += isWide(ch.codePointAt(0)!) ? 2 : 1;
-    if (n > MINIMAP_COLS) return MINIMAP_COLS;
+    if (n > cols) return cols;
   }
   return n;
 }
 
 /** Leading whitespace of a line in ink cells (a tab is 4 cells, like the editor). */
-export function indentCells(raw: string): number {
+export function indentCells(raw: string, cols = MINIMAP_COLS): number {
   let n = 0;
   for (const ch of raw) {
     if (ch === " ") n += 1;
     else if (ch === "\t") n += 4;
     else break;
   }
-  return Math.min(n, Math.max(0, MINIMAP_COLS - 1));
+  return Math.min(n, Math.max(0, cols - 1));
 }
 
 /** Is this code point full-width (CJK / fullwidth forms)? Such glyphs eat two cells. */
@@ -116,13 +123,27 @@ function isWide(cp: number): boolean {
 }
 
 /**
- * Which ink columns a line's glyphs light up, one slot per column (`MINIMAP_COLS`
- * slots, 1 = a glyph sits there). Whitespace leaves its column empty — that gap is
- * what makes prose read as a *glyph picture* rather than a solid block — and a wide
- * (CJK) glyph lights both columns it spans.
+ * A heading's ATX markers blanked to spaces, so a heading picture starts where its
+ * *text* starts. Column positions are preserved (the replacement is the same length),
+ * which keeps `indentCells` and the level indent on the same ruler as every other kind.
  */
-export function glyphMask(raw: string): Uint8Array {
-  const mask = new Uint8Array(MINIMAP_COLS);
+function blankAtx(raw: string): string {
+  if (raw.charCodeAt(0) !== 35 && !/^ {0,3}#/.test(raw)) return raw;
+  return raw.replace(/^ {0,3}#+/, (m) => " ".repeat(m.length));
+}
+
+/**
+ * Which ink columns a line's glyphs light up, one slot per column (`cols`
+ * slots, 1 = the glyph's advance covers it). Whitespace leaves its column empty — that seam
+ * is the *word*, which is the finest thing a 82-CSS-px column can show (see
+ * `minimapGeometry` for the arithmetic). A glyph lights **every column it advances over**,
+ * including a wide (CJK) glyph's two: painting only one of them put a hairline inside every
+ * Chinese character, and the paint pass fills a whole cell, so a mask that lit half an
+ * advance would rasterize as a comb. Chinese therefore reads as a dense block — correct,
+ * since Chinese has no inter-word daylight to draw.
+ */
+export function glyphMask(raw: string, cols = MINIMAP_COLS): Uint8Array {
+  const mask = new Uint8Array(cols);
   fillGlyphMask(mask, raw);
   return mask;
 }
@@ -130,6 +151,7 @@ export function glyphMask(raw: string): Uint8Array {
 /** Fill a caller-owned mask with one line's picture; true if it lit anything. */
 function fillGlyphMask(mask: Uint8Array, raw: string): boolean {
   mask.fill(0);
+  const cols = mask.length;
   let col = 0;
   let i = 0;
   while (i < raw.length && (raw[i] === " " || raw[i] === "\t")) {
@@ -142,31 +164,13 @@ function fillGlyphMask(mask: Uint8Array, raw: string): boolean {
     else if (ch === "\t") col += 4;
     else {
       const w = isWide(ch.codePointAt(0)!) ? 2 : 1;
-      if (col < MINIMAP_COLS) mask[col] = 1;
-      if (w === 2 && col + 1 < MINIMAP_COLS) mask[col + 1] = 1;
+      for (let k = 0; k < w; k++) if (col + k < cols) mask[col + k] = 1;
       col += w;
     }
-    if (col >= MINIMAP_COLS) break;
+    if (col >= cols) break;
   }
-  for (let c = 0; c < MINIMAP_COLS; c++) if (mask[c]) return true;
+  for (let c = 0; c < cols; c++) if (mask[c]) return true;
   return false;
-}
-
-/** OR several lines into one bucket's picture (a column is lit if any line lights it). */
-function mergeMasks(lines: string[], from: number, to: number): Uint8Array | null {
-  const g = new Uint8Array(MINIMAP_COLS);
-  const scratch = new Uint8Array(MINIMAP_COLS);
-  let any = false;
-  for (let i = from; i <= to; i++) {
-    if (!fillGlyphMask(scratch, lines[i]!)) continue;
-    for (let c = 0; c < MINIMAP_COLS; c++) {
-      if (scratch[c] && !g[c]) {
-        g[c] = 1;
-        any = true;
-      }
-    }
-  }
-  return any ? g : null;
 }
 
 /**
@@ -227,32 +231,34 @@ export interface MinimapLine {
   h: number;
 }
 
-/** one bucketed row of ink, in minimap pixels */
+/** one bucketed row of ink */
 export interface MinimapRow {
+  /** top edge, panel CSS pixels */
   y: number;
+  /** height, panel CSS pixels (unrounded; the paint pass rounds) */
   h: number;
   kind: InkKind;
   level: number;
-  /** left edge of the ink, minimap pixels */
-  x: number;
-  /** ink width, minimap pixels */
-  w: number;
+  /** first inked column (ruling 60: columns, not pixels) */
+  col0: number;
+  /** number of columns the row's ink spans */
+  colW: number;
+  /**
+   * Per-column ink occupancy (one slot per column; 1 = a glyph occupies it) — the
+   * OR of the bucket's member lines. Whitespace stays empty, which is what makes a
+   * run of prose read as glyphs instead of a bar. Every kind carries one now, so code,
+   * quote, list and table get their rails and bullets from the same extent.
+   */
+  glyph?: Uint8Array;
   /** first / last model-line index covered by this row */
   from: number;
   to: number;
-  /**
-   * Per-column ink occupancy for prose rows (one slot per ink column; 1 = a glyph
-   * occupies that column). Lets the paint pass draw a real glyph picture — gaps at
-   * whitespace, CJK spanning two columns — instead of a featureless block. Set only
-   * for `text` rows; other kinds paint their own shaped marks.
-   */
-  glyph?: Uint8Array;
 }
 
 export interface MinimapModel {
   lines: MinimapLine[];
   rows: MinimapRow[];
-  /** minimap column height, px */
+  /** minimap column height in CSS px */
   panelH: number;
   /** editor scroll height the layout was scaled from */
   contentH: number;
@@ -264,6 +270,8 @@ export interface MinimapModel {
   lineCount: number;
   /** bucket rows skipped because every line in them was blank */
   blankSkipped: number;
+  /** ink columns the layout was built for (the picture is resolution-aware) */
+  cols: number;
 }
 
 export interface BuildOptions {
@@ -277,9 +285,19 @@ export interface BuildOptions {
   tops?: number[];
   /** uniform per-line height, for when no metrics are available (e.g. tests) */
   lineHeightPx?: number;
+  /**
+   * The editor's monospace character advance in CSS px (CodeMirror's `defaultCharacterWidth`).
+   * The horizontal lattice is already compressed by `cellW / charWidthPx`; capping the vertical
+   * scale at that same factor is what keeps the picture undistorted (a `scale = 1` short doc
+   * otherwise rasterizes as vertical bars). Omit for tests that want the plain
+   * `panelH / contentH` stretch.
+   */
+  charWidthPx?: number;
   blockKinds?: BlockType[];
   /** heading level per line index, from the outline (covers setext headings) */
   levels?: number[];
+  /** the canvas the ink will be painted into; defaults to the 1× §5.1 column */
+  metrics?: MinimapInkMetrics;
 }
 
 /** The whole model for a document. */
@@ -287,6 +305,8 @@ export function buildMinimapModel(text: string, opts: BuildOptions): MinimapMode
   const src = text === "" ? [""] : text.split("\n");
   const lineCount = src.length;
   const panelH = Math.max(0, opts.panelH);
+  const ink = opts.metrics ?? defaultInkMetrics(panelH);
+  const cols = Math.max(1, ink.cols);
   const lh = opts.lineHeightPx && opts.lineHeightPx > 0 ? opts.lineHeightPx : 20;
   const model: MinimapModel = {
     lines: [],
@@ -297,6 +317,7 @@ export function buildMinimapModel(text: string, opts: BuildOptions): MinimapMode
     merge: 1,
     lineCount,
     blankSkipped: 0,
+    cols,
   };
   if (panelH <= 0) return model;
 
@@ -315,8 +336,8 @@ export function buildMinimapModel(text: string, opts: BuildOptions): MinimapMode
       line: i + 1,
       kind,
       level,
-      indent: indentCells(raw),
-      cells: kind === "blank" ? 0 : Math.max(0, Math.min(MINIMAP_COLS, inkCells(raw.trim()))),
+      indent: indentCells(raw, cols),
+      cells: kind === "blank" ? 0 : Math.max(0, Math.min(cols, inkCells(raw.trim(), cols))),
       top,
       h,
     });
@@ -325,7 +346,14 @@ export function buildMinimapModel(text: string, opts: BuildOptions): MinimapMode
   const contentH = Math.max(opts.contentH ?? 0, last ? last.top + last.h : 0);
   model.contentH = contentH;
   if (contentH <= 0) return model;
-  model.scale = panelH / contentH;
+  // panelH/contentH stretches a short document to fill the column. The horizontal lattice
+  // is already compressed by cellW/charWidth (a 7.7px advance into a 1px column), so the
+  // vertical axis must be compressed by that same factor or the picture is aspect-distorted
+  // and a prose line rasterizes as a tall vertical bar. The cap leaves the fill-panel
+  // stretch for documents whose proportional scale is already smaller than the cap — a
+  // long file still fills the column — and holds short ones at the uniform scale.
+  const proportional = panelH / contentH;
+  model.scale = Math.min(proportional, uniformScale(opts.charWidthPx ?? 0));
 
   // 2. bucket so every ink row is >= MINIMAP_MIN_ROW_H and the row count fits the
   //    cap. Merging whole groups (never dropping lines) keeps the picture true.
@@ -337,8 +365,7 @@ export function buildMinimapModel(text: string, opts: BuildOptions): MinimapMode
   // 3. lay out the buckets. Heights are stored *unrounded*: the paint pass rounds,
   //    which keeps "no ink may leave the column" an exact property instead of one
   //    that a rounding step can break by a pixel.
-  const cw = cellW();
-  const maxRight = MINIMAP_WIDTH_PX - MINIMAP_PAD_X;
+  const scratch = new Uint8Array(cols);
   for (let from = 0; from < lineCount; from += model.merge) {
     const to = Math.min(lineCount, from + model.merge) - 1;
     const a = model.lines[from]!;
@@ -353,32 +380,46 @@ export function buildMinimapModel(text: string, opts: BuildOptions): MinimapMode
 
     let kind: InkKind = "blank";
     let level = 0;
-    let indent = Number.POSITIVE_INFINITY;
-    let cells = 0;
     for (let i = from; i <= to; i++) {
       const l = model.lines[i]!;
       if (KIND_PRIORITY[l.kind] > KIND_PRIORITY[kind]) {
         kind = l.kind;
         level = l.level;
       }
-      if (l.kind !== "blank") indent = Math.min(indent, l.indent);
-      cells = Math.min(MINIMAP_COLS, cells + l.cells);
     }
-    if (!Number.isFinite(indent)) indent = 0;
     if (kind === "blank") {
       model.blankSkipped++;
       continue;
     }
-    const x = Math.min(maxRight - cw, MINIMAP_PAD_X + indent * cw);
-    const w = Math.max(cw, Math.min(maxRight - x, cells * cw));
-    const row: MinimapRow = { y, h, kind, level, x, w, from, to };
-    if (kind === "text") {
-      // prose keeps a per-column glyph picture (the OR of its member lines) so the
-      // paint pass can draw real text texture instead of one solid bar
-      const glyph = mergeMasks(src, from, to);
-      if (glyph) row.glyph = glyph;
+
+    // The picture of a bucket is the OR of its member lines, shifted right by the
+    // heading's level so outline depth stays readable. `blankAtx` drops the `#`
+    // markers, so a heading bar starts where the heading's *text* starts.
+    const shift = kind === "heading" ? Math.min(cols - 1, level - 1) : 0;
+    const glyph = new Uint8Array(cols);
+    let any = false;
+    for (let i = from; i <= to; i++) {
+      const raw = kind === "heading" ? blankAtx(src[i]!) : src[i]!;
+      if (!fillGlyphMask(scratch, raw)) continue;
+      for (let c = 0; c < cols; c++) {
+        if (!scratch[c]) continue;
+        const d = c + shift;
+        if (d >= cols) break;
+        if (!glyph[d]) {
+          glyph[d] = 1;
+          any = true;
+        }
+      }
     }
-    model.rows.push(row);
+    if (!any) {
+      // a whitespace-only bucket still gets one cell, so the row is never invisible
+      glyph[shift] = 1;
+    }
+    let col0 = 0;
+    while (col0 < cols && !glyph[col0]) col0++;
+    let colEnd = cols - 1;
+    while (colEnd > col0 && !glyph[colEnd]) colEnd--;
+    model.rows.push({ y, h, kind, level, col0, colW: colEnd - col0 + 1, glyph, from, to });
   }
   return model;
 }
@@ -484,129 +525,184 @@ export interface Ctx2D {
 }
 
 /**
- * Paint the ink. The minimap must read as a *document thumbnail*, not a column of
- * flat swatches, so each bucket row is drawn with structure that matches its kind:
+ * Paint the ink **in device pixels**, into the backing store described by `ink`.
  *
- *  - heading  → a level-graded rule (thick + flush-left for H1, thin + indented for
- *              deeper headings) so the outline's depth reads at a glance
+ * The minimap must read as a *document thumbnail*, not a column of flat swatches, so
+ * each bucket row is drawn with structure that matches its kind:
+ *
+ *  - heading  → a hairline the length of the heading's own text, indented by its level
  *  - rule     → a thin full-width hairline
  *  - math     → a centred "equation" bar with a thinner companion above it
- *  - code     → a filled span plus a left gutter rail
- *  - quote    → a filled span plus a left margin bar
- *  - list     → a filled span plus a leading bullet; the indent is the row's own x,
- *              so nested lists sit further right for free
- *  - table    → a filled cell plus a couple of hairlines suggesting the grid's rows
- *  - html     → a faint span bracketed by two gutter ticks
- *  - text     → a filled span whose width already encodes how full the line is
+ *  - code     → its glyphs plus a left gutter rail
+ *  - quote    → its glyphs plus a left margin bar
+ *  - list     → its glyphs plus a leading bullet at the row's own column
+ *  - table    → its glyphs plus a couple of hairlines suggesting the grid's rows
+ *  - html     → its glyphs bracketed by two gutter ticks
+ *  - text     → the advance of every non-space character, whitespace left empty
  *
- * Every stroke stays inside `[MINIMAP_PAD_X, MINIMAP_WIDTH_PX - MINIMAP_PAD_X]` and
- * inside the panel's height, and the background is still painted first (the
- * invariant the DOM-order contract tests rely on). The routine stays pure — no
- * real canvas needed — so the same code runs against a test recorder.
+ * A glyph's ink **fills its lattice cell**, and cell edges are rounded: a cell is painted
+ * `colX(c) → colX(c + 1)`, so consecutive lit cells tile with no hole whatever the dpr, and
+ * a whitespace cell keeps at least one whole device pixel. Together with the mask — which
+ * lights every column a glyph advances over — that is what makes the column read as text: a
+ * Latin word rasterizes as one blob whose width is the word's length, a space opens a seam,
+ * and Chinese reads as a dense block because Chinese carries no inter-word daylight.
+ *
+ * What it must **not** do is paint a stroke narrower than the step. The previous revision
+ * painted 1 CSS px on a 2 CSS px lattice, which guarantees background between *any* two
+ * neighbours: every word became a picket fence and — measured on the live page — a 76-char
+ * line and a 10-char line came out at the same 0.43 strokes/CSS-px. Texture that does not
+ * vary with the text is not a picture of it. `ink.markW` is therefore only for hairlines
+ * (rails, brackets, grid rules), never for glyph ink.
+ *
+ * The horizontal ruling left the vertical one unstated, and the band height turned out to be
+ * the same trap: a bucket covers as much document as it covers, and filling that whole height
+ * paints a bar as tall as a line box whenever the document fits the column. An absolute stripe
+ * then read wrong the other way (「间隔比例完全不对」) — 3 CSS px in a 21 CSS px line box is an
+ * ink:box ratio of 0.14 where the shipped editor paints 13 of its 21 px (0.62). So glyph ink is
+ * `stripeCssPx(row.h)`: a fraction of its own band, which is the document's line pitch
+ * multiplied by the scale — the one quantity invariant under scaling, and the reason the
+ * thumbnail's rhythm matches the editor's at `scale = 1` and in a compressed document alike.
+ * The *extent* marks (code rail, quote bar, html brackets, table grid) keep the band — their
+ * length is the information.
+ *
+ * Every stroke stays inside `[padX, canvasW - padX]` and inside the canvas height, and
+ * the background is still painted first (the invariant the DOM-order contract tests
+ * rely on). The routine stays pure — no real canvas needed — so the same code runs
+ * against a test recorder.
  */
-export function paintMinimapInk(ctx: Ctx2D, model: MinimapModel, colors: MinimapColors, w: number): void {
+export function paintMinimapInk(
+  ctx: Ctx2D,
+  model: MinimapModel,
+  colors: MinimapColors,
+  ink: MinimapInkMetrics,
+): void {
   // 1) background first — the contract tests assert fills[0] is this exact rect
   ctx.fillStyle = colors.bg;
-  ctx.fillRect(0, 0, w, model.panelH);
+  ctx.fillRect(0, 0, ink.canvasW, ink.canvasH);
 
-  const maxRight = MINIMAP_WIDTH_PX - MINIMAP_PAD_X; // ink never crosses this edge
-  const cw = cellW();
-  const markW = Math.max(1, MINIMAP_MARK_W);
-  const ry = (y: number) => Math.round(y);
-  const rh = (h: number) => Math.max(1, Math.round(h));
+  const dpr = ink.dpr;
+  const left = ink.padX; // ink never crosses this edge…
+  const right = ink.canvasW - ink.padX; // …or this one
+  const cols = Math.min(model.cols, ink.cols);
+  /** The one ruler: the paint pass and the tests read the same cell edges. */
+  const colX = (c: number) => cellEdge(ink, c);
+  const ry = (y: number) => Math.round(y * dpr);
+  const rh = (h: number) => Math.max(1, Math.round(h * dpr));
+  const dev = (px: number) => Math.max(1, Math.round(px * dpr));
   const inkOf = (k: InkKind) => colors.ink[k] ?? colors.ink.text;
+
+  /**
+   * One rect per **maximal run** of lit columns, each covering the run's cells end to end.
+   * Coalescing is what lets a word be one blob rather than `wordLength` strokes, and it also
+   * bounds the work: a full row costs one `fillRect` per word, not per character.
+   */
+  const paintGlyphs = (row: MinimapRow, y: number, h: number) => {
+    const g = row.glyph;
+    if (!g) return false;
+    let lit = false;
+    let run = -1;
+    for (let c = 0; c <= cols; c++) {
+      const on = c < cols && g[c] === 1;
+      if (on && run < 0) run = c;
+      if (!on && run >= 0) {
+        const x = colX(run);
+        const w = Math.min(right, colX(c)) - x; // cells run..c-1, edge to edge
+        if (w > 0) ctx.fillRect(x, y, w, h);
+        run = -1;
+        lit = true;
+      }
+    }
+    return lit;
+  };
 
   for (const row of model.rows) {
     if (row.kind === "blank") continue; // a blank line paints nothing at all
     const y = ry(row.y);
     const h = rh(row.h);
+    // The band says how much of the document this bucket covers; the **stripe** is what the
+    // reader sees of it. Filling the band (ruling 60, round three) made a prose line a bar as
+    // tall as its whole line box whenever the document fit the column — `scale = 1`, the
+    // welcome file in a tall window — and the bars stacked into slabs. An absolute cap fixed
+    // the slabs and broke the rhythm the other way (间隔比例完全不对), because the ratio between
+    // two lines' ink is what the reader recognises and an absolute height is a different ratio
+    // at every scale. `stripeCssPx` is a fraction of *this* row's band, so the stripe's share
+    // of the pitch equals the document's own, whatever the scale; and since a stripe can never
+    // exceed its band there is nothing else to clamp. Extent marks are *not* striped: a rail,
+    // margin bar or bracket says how far a block runs, so it keeps the band.
+    const sh = dev(stripeCssPx(row.h));
+    const sy = y + Math.floor((h - sh) / 2);
+    const x0 = colX(row.col0);
+    // the row's own advance, edge to edge — the same ruler `paintGlyphs` fills
+    const wSpan = Math.max(1, Math.min(right - x0, colX(row.col0 + row.colW) - x0));
     switch (row.kind) {
       case "heading": {
-        // thicker + flush-left for H1, thinner + indented for deeper headings
-        const bh = Math.max(2, 7 - row.level);
-        const left = MINIMAP_PAD_X + (row.level - 1) * 3;
-        const bw = Math.max(MINIMAP_PAD_X, maxRight - left);
+        // A heading is a hairline as long as its own text, not a full-width slab: the
+        // outline's depth is the point (level indents the start), a saturated band per
+        // heading is what made the column read as blocks.
+        const bh = dev(row.level <= 2 ? 2 : 1);
         const by = y + Math.floor((h - bh) / 2);
         ctx.fillStyle = inkOf("heading");
-        ctx.fillRect(left, by, bw, bh);
+        ctx.fillRect(x0, by, wSpan, bh);
         break;
       }
       case "rule": {
-        const bh = Math.min(2, h);
+        const bh = Math.min(dev(1), h);
         const by = y + Math.floor((h - bh) / 2);
         ctx.fillStyle = inkOf("rule");
-        ctx.fillRect(MINIMAP_PAD_X, by, maxRight - MINIMAP_PAD_X, bh);
+        ctx.fillRect(left, by, right - left, bh);
         break;
       }
       case "math": {
-        const mw = (maxRight - MINIMAP_PAD_X) * 0.62;
-        const mx = MINIMAP_PAD_X + (maxRight - MINIMAP_PAD_X - mw) / 2;
+        const span = right - left;
+        const mw = span * 0.62;
+        const mx = left + (span - mw) / 2;
         ctx.fillStyle = inkOf("math");
-        ctx.fillRect(mx, y, mw, Math.min(2, h));
-        if (h >= 4) ctx.fillRect(mx + mw * 0.18, y + 2, mw * 0.64, 1);
+        ctx.fillRect(mx, sy, mw, Math.min(dev(1), sh));
+        if (sh >= dev(2)) ctx.fillRect(mx + mw * 0.18, sy + dev(1), mw * 0.64, ink.markW);
         break;
       }
       case "code": {
         ctx.fillStyle = inkOf("code");
-        ctx.fillRect(row.x, y, row.w, h);
-        ctx.fillRect(MINIMAP_PAD_X, y, 1, h); // gutter rail
+        if (!paintGlyphs(row, sy, sh)) ctx.fillRect(x0, sy, wSpan, sh);
+        ctx.fillRect(left, y, ink.markW, h); // gutter rail
         break;
       }
       case "quote": {
         ctx.fillStyle = inkOf("quote");
-        ctx.fillRect(row.x, y, row.w, h);
-        ctx.fillRect(MINIMAP_PAD_X, y, 2, h); // margin bar
+        if (!paintGlyphs(row, sy, sh)) ctx.fillRect(x0, sy, wSpan, sh);
+        ctx.fillRect(left, y, dev(1), h); // margin bar
         break;
       }
       case "list": {
         ctx.fillStyle = inkOf("list");
-        ctx.fillRect(row.x, y, row.w, h);
-        ctx.fillRect(row.x, y, 2, 2); // bullet
+        if (!paintGlyphs(row, sy, sh)) ctx.fillRect(x0, sy, wSpan, sh);
+        ctx.fillRect(x0, sy, dev(1), dev(1)); // bullet at the row's own column
         break;
       }
       case "table": {
         ctx.fillStyle = inkOf("table");
-        ctx.fillRect(row.x, y, row.w, h);
-        if (h >= 3) {
+        if (!paintGlyphs(row, sy, sh)) ctx.fillRect(x0, sy, wSpan, sh);
+        if (h >= dev(3)) {
           for (let k = 1; k <= 2; k++) {
             const ly = y + Math.round((h * k) / 3);
-            ctx.fillRect(row.x, ly, row.w, 1); // grid hairlines
+            ctx.fillRect(x0, ly, wSpan, ink.markW); // grid hairlines: the rows span the band
           }
         }
         break;
       }
       case "html": {
         ctx.fillStyle = inkOf("html");
-        ctx.fillRect(row.x, y, row.w, h);
-        ctx.fillRect(MINIMAP_PAD_X, y, 1, h);
-        ctx.fillRect(maxRight - 1, y, 1, h); // brackets
-        break;
-      }
-      case "text": {
-        // prose is painted as a real glyph picture: one mark per lit ink column,
-        // whitespace left empty — that texture (paragraph widths, ragged right
-        // edge, word gaps) is the whole point of the minimap, and a single solid
-        // bar threw it away. `row.glyph` is the OR of the bucket's member lines,
-        // so a merged bucket still reads as "a run of text this wide".
-        ctx.fillStyle = inkOf("text");
-        const glyph = row.glyph;
-        let lit = false;
-        if (glyph) {
-          for (let c = 0; c < glyph.length; c++) {
-            if (!glyph[c]) continue;
-            const mx = MINIMAP_PAD_X + c * cw;
-            if (mx + markW > maxRight + 0.5) break; // never cross the ink edge
-            ctx.fillRect(mx, y, markW, h);
-            lit = true;
-          }
-        }
-        if (!lit) ctx.fillRect(row.x, y, markW, h); // a spaces-only row: still one cell
+        if (!paintGlyphs(row, sy, sh)) ctx.fillRect(x0, sy, wSpan, sh);
+        ctx.fillRect(left, y, ink.markW, h);
+        ctx.fillRect(right - ink.markW, y, ink.markW, h); // brackets
         break;
       }
       default: {
-        // any unrecognised kind: width already encodes line fullness
+        // prose: one stripe per maximal run of lit columns, whitespace left as daylight. That
+        // texture (paragraph widths, ragged right edge, word gaps, indent, wrap continuations)
+        // is the whole point of the minimap.
         ctx.fillStyle = inkOf(row.kind);
-        ctx.fillRect(row.x, y, row.w, h);
+        if (!paintGlyphs(row, sy, sh)) ctx.fillRect(x0, sy, ink.markW, sh); // spaces-only row
       }
     }
   }

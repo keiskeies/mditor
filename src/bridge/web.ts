@@ -226,6 +226,11 @@ export function createWebBridge(opts: WebBridgeOptions = {}): MBridge {
       const n = get(p);
       if (!n) throw new BridgeError("NotFound", `not found: ${path}`);
       if (n.dir) throw new BridgeError("InvalidPath", "is a directory");
+      // 「纯文本编辑」: mirror the shell's NUL-byte refusal — a `bin` payload (or a
+      // text buffer containing U+0000) is binary, and the editor is a text surface.
+      if (n.bin !== undefined || (n.text ?? "").includes("\u0000")) {
+        throw new BridgeError("BinaryFile", `${path} appears to be binary (NUL byte)`);
+      }
       // The facts were recorded when the bytes arrived (seed, writeFile); a node written
       // before R-14 could not know them, and 「LF, no BOM」 is what its stored LF body says.
       // `size` stays the buffer length: this host has no disk to stat, and the one

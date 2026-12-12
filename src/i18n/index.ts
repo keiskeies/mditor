@@ -82,6 +82,15 @@ const zh: Dict = {
   "cmd.selectLine": "选择整行",
   "cmd.selectSyntax": "扩到语法块",
   "cmd.insertTable": "插入表格（3×3）",
+  "cmd.tableAlignLeft": "表格列左对齐",
+  "cmd.tableAlignCenter": "表格列居中对齐",
+  "cmd.tableAlignRight": "表格列右对齐",
+  "cmd.tableInsertRowAbove": "表格上方插入行",
+  "cmd.tableInsertRowBelow": "表格下方插入行",
+  "cmd.tableInsertColBefore": "表格左侧插入列",
+  "cmd.tableInsertColAfter": "表格右侧插入列",
+  "cmd.tableDeleteRow": "表格删除当前行",
+  "cmd.tableDeleteCol": "表格删除当前列",
   "cmd.trimTrailing": "清理行尾空格",
   "cmd.closeWindow": "关闭窗口",
   "cmd.findNext": "查找下一个",
@@ -150,6 +159,7 @@ const zh: Dict = {
   "toast.tabsFull": "标签页已达上限（{max}）：每个标签都有未保存的修改，请先关闭一个",
   "error.invalidPath": "路径无法解析，请检查该文件的位置后重试",
   "error.io": "无法读写该文件，请检查磁盘或重试",
+  "error.binary": "这是二进制文件（不是文本），这个编辑器只处理文本内容",
   "error.fs": "暂时无法访问该文件，请稍后重试",
   "confirm.removeFile": "确定删除 “{name}”？（移入回收站）",
   "confirm.removeFolder": "确定删除文件夹 “{name}” 及其内容？（移入回收站）",
@@ -180,6 +190,18 @@ const zh: Dict = {
   "status.words": "词",
   "status.chars": "字",
   "status.fileSize": "文件大小",
+  /* C-13（《04》§5.8 / 裁决 58）：阅读时长格。两个文案分属两种分钟形态：
+     `reading` 是「≥1 分钟」的主文案（带动词前缀，说明读这份文档要多久），
+     `readingUnderMin` 是「不足 1 分钟」的专用文案（规格原话：<1 分钟显示「<1 分钟」，
+     不显示 0）；`readingMin` 是 title/别名场合的「X 分钟」纯量说法。 */
+  "status.reading": "阅读 {n} 分钟",
+  "status.readingUnderMin": "<1 分钟",
+  "status.readingMin": "{n} 分钟",
+  /* C-13 hover 第二口径：《04》§5.8 的速度分脚本——中文（汉字/假名/谚文，逐字脚本）与
+     拉丁（词）各自要读多久。整个 <1 分钟（整文档不足 1 分钟）时「中文 <1 分钟」这类碎
+     话术没有意义，所以这两把只在 two-script 文档的 hover 分割里用（见 readingSplitLabel）。 */
+  "status.cjkMin": "中文 {n} 分钟",
+  "status.latinMin": "英文 {n} 分钟",
   /* 《03》 R-14 / 裁决 53: 格的值是 `LF` / `CRLF`（可带 `BOM`）字面，编码名不译（见
      `app/encodingLabel.ts`），需要本地化的只有「这一格是什么」。用「编码」而不是
      「换行」：BOM 不是行尾，而 编码 是这三者（字符集 + 行尾 + BOM）的统称。 */
@@ -420,6 +442,7 @@ const zh: Dict = {
   "settings.resetAll": "恢复默认设置",
   "settings.resetDone": "已恢复默认设置",
   "settings.hint.maxTabs": "下调不会立即关闭已打开的标签；上限在下次打开文件时生效",   "settings.hint.fontFamily": "留空使用主题默认字体",   "settings.hint.enableRawHtml": "允许渲染文档中的原始 HTML（存在风险）",
+  "settings.hint.keymapStyle": "Sublime 档在编辑器内增加四条行级键位（Alt+↑/↓ 移行、Ctrl+Shift+D 复制行、Ctrl+Shift+Enter 插入空行）；默认档不绑定。全局键位一致，两档切换即时生效。",
   // M8 FR-set-02: Settings→键位 (keymap overview, appendix A)
   "settings.tab.settings": "设置",
   "settings.tab.keymap": "键位",
@@ -433,7 +456,7 @@ const zh: Dict = {
   "about.uiMode.mobile": "移动",
   "keymap.searchPlaceholder": "搜索命令或键位…",
   "keymap.legend": "左列为本机键位，右列为另一平台；「同」= 附录 A 冻结各平台一致。键位表只读（自定义键位为 P1）。",
-  "keymap.intro": "键位风格：{style}。全局分组由当前风格实际分派的键位表生成；徽标标明键位生效上下文（编辑器上下文优先，见冲突处理总则）。",
+  "keymap.intro": "键位风格：{style}。全局分组由当前风格实际分派的键位表生成；徽标标明键位生效上下文（编辑器上下文优先，见冲突处理总则）。两档差异仅限编辑器上下文内的少数行（见「编辑器上下文」组）。",
   "keymap.sameAsWin": "同",
   "keymap.scope.editor": "编辑器",
   "keymap.scope.input": "输入框",
@@ -444,8 +467,11 @@ const zh: Dict = {
   "keymap.cmd.codeBlock": "插入围栏代码块",
   "keymap.cmd.headingN": "标题 1..6",
   "keymap.cmd.moveLine": "上/下移动行",
+  "keymap.cmd.moveLineAlt": "上/下移动行（Alt）",
   "keymap.cmd.deleteLine": "删除整行",
   "keymap.cmd.selectNext": "选下一个相同词（多选）",
+  "keymap.cmd.copyLineDown": "向下复制行",
+  "keymap.cmd.insertBlankLine": "下方插入空行",
   "keymap.cmd.tableTab": "表格单元格跳格",
   "keymap.note.redoHistory": "撤销 = Ctrl+Z / ⌘Z；重做另可用 Ctrl+Shift+Z",
   "keymap.note.task": "光标位于列表行时生效",
@@ -457,6 +483,9 @@ const zh: Dict = {
   "keymap.note.selectNext": "重复按下扩展到下一个相同词",
   "keymap.note.selectLine": "含换行符；再按扩到下一行",
   "keymap.note.insertTable": "3 列 × 3 数据行；空白行就地填充，否则在块后新建",
+  "keymap.note.moveLineAlt": "Sublime 档专有；默认档不绑定（CodeMirror 自身仍保留）",
+  "keymap.note.copyLineDown": "Sublime 档专有",
+  "keymap.note.insertBlankLine": "Sublime 档专有；附录 A 曾写 Ctrl+Enter，被任务切换占用，落为 Ctrl+Shift+Enter",
   "keymap.note.tableTab": "光标在表格行内按单元格跳格；不在表格内 Tab 仍是缩进；补全弹出时 Tab 归补全",
   "keymap.note.tabClose": "只关标签；内容有未保存修改时先弹确认",
   "keymap.note.reopenClosed": "按关闭的相反顺序逐个恢复；未命名文档按未保存状态恢复",
@@ -540,6 +569,15 @@ const en: Dict = {
   "cmd.selectLine": "Select Line",
   "cmd.selectSyntax": "Expand to Syntax Node",
   "cmd.insertTable": "Insert Table (3×3)",
+  "cmd.tableAlignLeft": "Align Table Column Left",
+  "cmd.tableAlignCenter": "Align Table Column Center",
+  "cmd.tableAlignRight": "Align Table Column Right",
+  "cmd.tableInsertRowAbove": "Insert Table Row Above",
+  "cmd.tableInsertRowBelow": "Insert Table Row Below",
+  "cmd.tableInsertColBefore": "Insert Table Column Left",
+  "cmd.tableInsertColAfter": "Insert Table Column Right",
+  "cmd.tableDeleteRow": "Delete Table Row",
+  "cmd.tableDeleteCol": "Delete Table Column",
   "cmd.trimTrailing": "Trim Trailing Whitespace",
   "cmd.closeWindow": "Close Window",
   "cmd.findNext": "Find Next",
@@ -563,6 +601,7 @@ const en: Dict = {
   "toast.tabsFull": "Tab limit reached ({max}): every open tab has unsaved changes, close one first",
   "error.invalidPath": "The path could not be resolved — check where the file is and try again",
   "error.io": "The file could not be read or written — check the disk or try again",
+  "error.binary": "This file is binary, not text — this editor only works on text",
   "error.fs": "The file is not reachable right now — try again in a moment",
   "confirm.removeFile": "Delete “{name}”? (moves to trash)",
   "confirm.removeFolder": "Delete folder “{name}” and its contents? (moves to trash)",
@@ -593,6 +632,16 @@ const en: Dict = {
   "status.words": "words",
   "status.chars": "chars",
   "status.fileSize": "File size",
+  // C-13 (《04》§5.8 / 裁决 58): reading-time cell. The two forms mirror the zh values —
+  // `reading` for ≥1 min (a verb, since the cell says how long this document takes to
+  // read), `readingUnderMin` for the <1 min short form (spec: show 「<1 分钟」, never 0),
+  // and `readingMin` for a plain 「X 分钟」 in the tooltip/alt register.
+  "status.reading": "~{n} min read",
+  "status.readingUnderMin": "<1 min",
+  "status.readingMin": "{n} min",
+  /* C-13 hover split: 与阅读时长同一种「第二口径」语义 —— 中文 4 分钟 · 英文 1 分钟。 */
+  "status.cjkMin": "{n} min Chinese",
+  "status.latinMin": "{n} min Latin",
   // 《03》 R-14 / 裁决 53: same reasoning as the zh comment above — the value is the
   // literal `LF` / `CRLF` (plus `BOM` when present), so only the cell's name is translated.
   "status.encoding": "Encoding",
@@ -846,6 +895,7 @@ const en: Dict = {
   "settings.resetAll": "Restore default settings",
   "settings.resetDone": "Default settings restored",
   "settings.hint.maxTabs": "Lowering the cap does not close tabs already open; it applies to the next file opened",   "settings.hint.fontFamily": "Leave empty for the theme default font",   "settings.hint.enableRawHtml": "Render raw HTML found in the document (security trade-off)",
+  "settings.hint.keymapStyle": "The Sublime preset adds four line commands inside the editor (Alt+↑/↓ move line, Ctrl+Shift+D copy line down, Ctrl+Shift+Enter insert blank line); the default preset binds none of them. The global keymap is identical for both; switching takes effect immediately.",
   // M8 FR-set-02: Settings→Keymap (keymap overview, appendix A)
   "settings.tab.settings": "Settings",
   "settings.tab.keymap": "Keymap",
@@ -859,7 +909,7 @@ const en: Dict = {
   "about.uiMode.mobile": "Mobile",
   "keymap.searchPlaceholder": "Search commands or chords…",
   "keymap.legend": "Left column is this machine's chords, right column the other platform; “same” = appendix A freezes all platforms identically. The table is read-only (custom chords are P1).",
-  "keymap.intro": "Keymap style: {style}. The global group is generated from the table that style actually dispatches; a badge marks the context a chord is live in (editor context wins, see the conflict rules).",
+  "keymap.intro": "Keymap style: {style}. The global group is generated from the table that style actually dispatches; a badge marks the context a chord is live in (editor context wins, see the conflict rules). The two presets differ only in a few editor-context rows (see the “Editor context” group).",
   "keymap.sameAsWin": "same",
   "keymap.scope.editor": "editor",
   "keymap.scope.input": "any input",
@@ -870,8 +920,11 @@ const en: Dict = {
   "keymap.cmd.codeBlock": "Insert fenced code block",
   "keymap.cmd.headingN": "Heading 1..6",
   "keymap.cmd.moveLine": "Move line up / down",
+  "keymap.cmd.moveLineAlt": "Move line up / down (Alt)",
   "keymap.cmd.deleteLine": "Delete line",
   "keymap.cmd.selectNext": "Select next occurrence (multi-cursor)",
+  "keymap.cmd.copyLineDown": "Copy line down",
+  "keymap.cmd.insertBlankLine": "Insert blank line below",
   "keymap.cmd.tableTab": "Jump between table cells",
   "keymap.note.redoHistory": "Undo = Ctrl+Z / ⌘Z; redo is also Ctrl+⇧Z",
   "keymap.note.task": "Live when the caret is on a list line",
@@ -883,6 +936,9 @@ const en: Dict = {
   "keymap.note.selectNext": "Repeated presses extend the selection to the next occurrence",
   "keymap.note.selectLine": "Includes the line break; press again to extend to the next line",
   "keymap.note.insertTable": "3 columns × 3 data rows; a blank line is filled in place, otherwise a new block follows",
+  "keymap.note.moveLineAlt": "Sublime preset only; not bound under the default preset (CodeMirror's own defaults still keep it)",
+  "keymap.note.copyLineDown": "Sublime preset only",
+  "keymap.note.insertBlankLine": "Sublime preset only; appendix A once wrote Ctrl+Enter, taken by task toggle, landed as Ctrl+Shift+Enter",
   "keymap.note.tableTab": "Inside a table row Tab jumps by cell; outside it Tab still indents; while completion is open Tab belongs to completion",
   "keymap.note.tabClose": "Closes the tab only; unsaved content asks first",
   "keymap.note.reopenClosed": "Reopens in the reverse of the order closed; untitled documents come back unsaved",

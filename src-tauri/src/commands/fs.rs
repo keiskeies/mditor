@@ -297,6 +297,19 @@ pub fn read_file(state: State<'_, AppState>, path: String) -> R<ReadFileResult> 
     } else {
         &bytes[..]
     };
+    // 「纯文本编辑」(2026-12-09): a NUL byte means binary, not text. The editor is a
+    // text surface — a binary payload would decode to U+FFFD garbage the user cannot
+    // act on, so it is refused outright instead of opened as noise. NUL is reliable
+    // here because it is the one single-byte control code that stays NUL in *valid*
+    // UTF-8 (every other 0x00-0x7F value can legitimately appear in either text or
+    // binary), while PNG/GIF/JPEG/exe/zip/dll headers all carry one; a real text file
+    // in any encoding essentially never does. Checked before the lossy decode, which
+    // would otherwise replace invalid bytes and erase the signature.
+    if body.contains(&0) {
+        return Err(AppError::BinaryFile {
+            msg: format!("file appears to be binary (NUL byte): {path}"),
+        });
+    }
     let (raw, encoding_warning) = match std::str::from_utf8(body) {
         Ok(s) => (s.to_string(), None),
         Err(_) => {

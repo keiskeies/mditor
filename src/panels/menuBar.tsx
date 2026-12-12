@@ -101,6 +101,19 @@ export const MENUS: Menu[] = [
       { command: "edit.selectSyntax", accel: "Mod+Shift+M" },
       { sep: true },
       { command: "edit.insertTable", accel: "Mod+Alt+T" },
+      // C-10 (design doc §5.6): table alignment + row/column editing. No accels —
+      // 裁决 41 freezes appendix A and this batch is menu/palette-only like
+      // edit.insertImage / edit.trimTrailingWhitespace below. Grouped under the
+      // 插入表格 row so the table surface is one place.
+      { command: "edit.table.alignLeft" },
+      { command: "edit.table.alignCenter" },
+      { command: "edit.table.alignRight" },
+      { command: "edit.table.insertRowAbove" },
+      { command: "edit.table.insertRowBelow" },
+      { command: "edit.table.insertColBefore" },
+      { command: "edit.table.insertColAfter" },
+      { command: "edit.table.deleteRow" },
+      { command: "edit.table.deleteCol" },
       // FR-ed-11 (B63): deliberately **no accel** — appendix A freezes the chord
       // table and assigns none to this command, and m8-keymap asserts every accel
       // printed here is a real keymap chord. The precedent for an accel-less item

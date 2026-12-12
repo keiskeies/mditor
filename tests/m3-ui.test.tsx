@@ -55,8 +55,9 @@ describe("M3 sidebar tree in the app shell", () => {
     expect(screen.getByTestId("tree-alpha.md")).toBeTruthy();
     expect(screen.getByTestId("tree-beta.markdown")).toBeTruthy();
     expect(screen.getByTestId("tree-docs")).toBeTruthy();
-    // FR-file-02: non-markdown hidden at root
-    expect(within(screen.getByTestId("tree")).queryByTestId("tree-skip.png")).toBeNull();
+    // FR-file-02 (「纯文本编辑」): the tree shows every file — no extension filter;
+    // a non-markdown file still gets a row (it opens as plain text).
+    expect(screen.getByTestId("tree-skip.png")).toBeTruthy();
   });
 
   it("clicking a dir expands it and filters at the child level too", async () => {

@@ -38,8 +38,11 @@ export const useQuick = create<QuickStore>()((set, get) => ({
   async load(rootPath) {
     set({ loading: true });
     try {
-      const exts = quickExts();
-      const r = await bridge().listTree(rootPath, exts);
+      // 「纯文本编辑」(2026-12-09): scan *every* file — the quick-open index is
+      // where a non-Markdown text file is found, so the configured list is not
+      // consulted as a scan filter. Empty extensions mean "all files" on every
+      // host (`scan_tree`/`listTree` semantics).
+      const r = await bridge().listTree(rootPath, []);
       const sep = rootPath.includes("\\") ? "\\" : "/";
       set({
         items: r.paths.map((rel) => ({ rel, abs: joinPath(rootPath, rel.replace(/\//g, sep)) })),
@@ -93,13 +96,12 @@ function shiftIndices(indices: number[], offset: number): number[] {
   return indices.map((i) => i + offset);
 }
 
-/** extension list is owned by settings; wired from main to avoid a cycle */
-let extsProvider: () => string[] = () => ["md", "markdown", "mdown", "mdx", "txt"];
+/** extension list is owned by settings; wired from main to avoid a cycle. An
+ *  empty list means "every file" on every host, which is the default since the
+ *  quick-open index is where non-Markdown text files are discovered. */
+let extsProvider: () => string[] = () => [];
 export function setQuickExtensionsProvider(fn: () => string[]): void {
   extsProvider = fn;
-}
-function quickExts(): string[] {
-  return extsProvider();
 }
 
 /**

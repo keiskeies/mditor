@@ -44,6 +44,9 @@ const DARK_PAIRS: Pair[] = [
   { label: "次级文字 / 编辑器", fg: "--fg-dim", bg: "--bg-editor" },
   { label: "次级文字 / 状态栏", fg: "--fg-dim", bg: "--bg-activity" },
   { label: "次级文字 / 侧栏", fg: "--fg-dim", bg: "--bg-side" },
+  // C-03（《04》§3）：h6 预览分级降到的令牌，落在阅读面（--bg-editor）上必须 ≥4.5。
+  // 暗色 4.88:1——《04》§9 item 4 手算的 4.85 是四舍五入误差，精确公式值见 §5.3.3 表。
+  { label: "h6 弱墨(h6) / 编辑器", fg: "--fg-faint", bg: "--bg-editor" },
   // 抬起态背景上的全墨：`.x__btn:hover` 把背景换到 --bg-active 时把 --dim 的弱化墨
   // 换回 --fg，靠的就是这一对。--fg-dim 配 --bg-active 只有 4.45，见
   // p0-color-contract.test.ts 的「restores full ink on the … dim button's hover」。
@@ -83,6 +86,10 @@ const LIGHT_PAIRS: Pair[] = [
   { label: "次级文字 / 状态栏", fg: "--fg-dim", bg: "--bg-activity" },
   { label: "次级文字 / 侧栏", fg: "--fg-dim", bg: "--bg-side" },
   { label: "次级文字 / 标签带", fg: "--fg-dim", bg: "--bg-tabs" },
+  // C-03（《04》§3/§9 item 4）：h6 亮色分级降到 --fg-faint —— item 4 说亮色未测，这里
+  // 补上：4.55:1（≤ AA 4.5:1），h6 落在亮色阅读面上合法。h5 那级 --fg-dim 在亮色
+  // --bg-editor 上是 6.39:1（上面已有 次级文字/编辑器 对）。
+  { label: "h6 弱墨(h6) / 编辑器", fg: "--fg-faint", bg: "--bg-editor" },
   { label: "hover 抬起态文字 / 活动底", fg: "--fg", bg: "--bg-active" },
   { label: "错误 / 侧栏(对话框)", fg: "--error", bg: "--bg-side" },
   { label: "行号 / 编辑器", fg: "--editor-gutter-fg", bg: "--bg-editor" },
@@ -141,6 +148,28 @@ function check(theme: string, tokens: Map<string, string>, pairs: Pair[]) {
 
 check("dark", DARK, DARK_PAIRS);
 check("light", LIGHT, LIGHT_PAIRS);
+
+describe("C-03《04》§9 item 4: --fg-faint clears AA on the reading surface in both themes", () => {
+  // h6 预览分级用 --fg-faint（preview.css，C-03）。04 §9 item 4 说亮色未测——这里把
+  // 两边的实际比值都断言出来，任一侧调深/调浅都会先红；且必须是 flat hex（合成色读不出）。
+  it.each([
+    ["dark", DARK, 4.8],
+    ["light", LIGHT, 4.5],
+  ] as const)("%s: --fg-faint on --bg-editor ≥ AA (%.1f:1 阈值)", (_theme, tokens, floor) => {
+    const ratio = contrastBetween(tokens, "--fg-faint", "--bg-editor");
+    expect(ratio, "--fg-faint must be a flat hex in this theme").not.toBeNull();
+    expect(round2(ratio!)).toBeGreaterThanOrEqual(floor);
+  });
+
+  it("h5 的 --fg-dim 在亮/暗阅读面上更稳（比 faint 至少再高 1.5:1）", () => {
+    // h5 是「刚出正文」的那级，不能比 h6 还弱；两主题下 dim 都应明显强于 faint。
+    for (const tokens of [DARK, LIGHT]) {
+      const dim = contrastBetween(tokens, "--fg-dim", "--bg-editor")!;
+      const faint = contrastBetween(tokens, "--fg-faint", "--bg-editor")!;
+      expect(dim - faint).toBeGreaterThan(1.5);
+    }
+  });
+});
 
 describe("non-text contrast — SC 1.4.11 control boundaries", () => {
   // §5.7: input and segmented-control edges need 3:1 against what surrounds them.

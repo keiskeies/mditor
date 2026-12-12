@@ -89,7 +89,11 @@ describe("FR-pv-06 model: self-containment", () => {
   it("carries the print rules, so 打印/PDF needs no extra work", () => {
     const html = doc();
     expect(html).toContain("@media print");
-    expect(html).toContain("page-break-inside");
+    expect(html).toContain("@page");
+    expect(html).toContain("break-inside:avoid");
+    expect(html).toContain("break-after:avoid");
+    expect(html).toContain("orphans:");
+    expect(html).toContain("widows:");
   });
 
   it("the two themes produce different sheets", () => {

@@ -409,21 +409,27 @@ describe("settings panel: no dead affordances (FR-nav-06)", () => {
 });
 
 describe("settings panel: extension filter (FR-file-02 x FR-set-01)", () => {
-  it("accepts dot-prefixed and duplicated tokens, lowercases them, and the tree visibly re-filters", async () => {
+  it("accepts dot-prefixed and duplicated tokens, lowercases them, and the markdown verdict narrows (the tree no longer re-filters)", async () => {
     useWorkspace.getState().setRoot("/Root");
     await openPanel();
-    // default filter shows both extensions
+    // 「纯文本编辑」: the tree shows every file, so the filter's observable is the
+    // Markdown verdict the mode store gates on — the default list (md, markdown,
+    // mdown, mdx, txt) makes notes.txt a Markdown doc…
     await waitFor(() => expect(useTree.getState().nodes?.some((n) => n.path === "/Root/notes.txt")).toBe(true));
+    expect(useMode.getState().isMarkdownDoc({ id: "n", name: "notes.txt", path: "/Root/notes.txt", dirty: false, eol: "lf", bom: false })).toBe(true);
 
     const input = row("fileExtensions").getByRole("textbox") as HTMLInputElement;
     fireEvent.change(input, { target: { value: ".MD, md" } });
     fireEvent.blur(input);
     expect(useSettings.getState().settings.fileExtensions).toEqual(["md"]);
-    await waitFor(
-      () => expect(useTree.getState().nodes?.some((n) => n.path === "/Root/notes.txt")).toBe(false),
-      { timeout: 3000 },
-    );
-    expect(useTree.getState().nodes?.some((n) => n.path === "/Root/a.md")).toBe(true);
+    // the edited filter normalizes tokens (dot-prefix, case, duplicates)…
+    expect(useSettings.getState().settings.fileExtensions).toHaveLength(1);
+    // …the tree still shows every file…
+    await waitFor(() => expect(useTree.getState().nodes?.some((n) => n.path === "/Root/notes.txt")).toBe(true));
+    // …and the mode verdict now answers from the narrowed list: notes.txt flipped
+    // Markdown → plain, a.md stayed Markdown.
+    expect(useMode.getState().isMarkdownDoc({ id: "n", name: "notes.txt", path: "/Root/notes.txt", dirty: false, eol: "lf", bom: false })).toBe(false);
+    expect(useMode.getState().isMarkdownDoc({ id: "a", name: "a.md", path: "/Root/a.md", dirty: false, eol: "lf", bom: false })).toBe(true);
   });
 
   it("reports rejected tokens instead of silently dropping them", async () => {

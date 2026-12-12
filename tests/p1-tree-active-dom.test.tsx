@@ -247,9 +247,10 @@ describe("F-08 folder and file icons", () => {
     expect(row("alpha.md").textContent).toBe("alpha.md");
   });
 
-  it("still filters by extension", async () => {
-    // The icon change must not disturb FR-file-02: images are never listed.
+  it("shows every file regardless of extension (「纯文本编辑」)", async () => {
+    // The icon change must not disturb FR-file-02's successor rule: the tree never
+    // filters — a non-markdown file still gets a row (it opens as plain text).
     await mountWorkspace();
-    expect(within(screen.getByTestId("tree")).queryByTestId("tree-skip.png")).toBeNull();
+    expect(within(screen.getByTestId("tree")).getByTestId("tree-skip.png")).toBeTruthy();
   });
 });

@@ -83,6 +83,7 @@ type Field =
       group: GroupId;
       label: string;
       options: { value: string; labelKey: string }[];
+      hintKey?: string;
       terms?: string;
     }
   | { kind: "num"; key: keyof Settings; group: GroupId; label: string; range: { min: number; max: number; step: number }; hintKey?: string; terms?: string }
@@ -198,6 +199,9 @@ export const FIELDS: Field[] = [
       { value: "sublime", labelKey: "settings.keymap.sublime" },
       { value: "default", labelKey: "settings.keymap.default" },
     ],
+    // C-09 (04 §5.5): the two presets differ by exactly the four editor-context
+    // chords; the hint says so, so the control stops being an empty promise.
+    hintKey: "settings.hint.keymapStyle",
     terms: "keymap chord shortcut key sublime 键位 快捷键 风格",
   },
   {
@@ -376,8 +380,9 @@ function ExtRow({ value }: { value: string[] }) {
   const commit = (raw: string) => {
     const { ok, bad: rejected } = parseExtensions(raw);
     if (ok.length === 0) {
-      // an empty filter would hide every file, so the stored list stands and the
-      // box is put back to what the store holds
+      // an empty list would make *no* extension count as Markdown — the tree
+      // shows every file regardless, so the stored list stands and the box is
+      // put back to what the store holds
       setBad(["*"]);
       if (ref.current) ref.current.value = value.join(", ");
       return;
@@ -463,6 +468,7 @@ function FieldRow({ f, s }: { f: Field; s: Settings }) {
             ))}
           </select>
         </div>
+        {f.hintKey ? <div className="settings__hint">{t(f.hintKey)}</div> : null}
       </div>
     );
   if (f.kind === "num") return <NumberRow f={f} value={Number(value)} />;

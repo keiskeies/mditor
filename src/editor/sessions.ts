@@ -8,10 +8,13 @@
 import { EditorState, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { history } from "@codemirror/commands";
-import { createState, applyMode, applyStyle, styleEffects, modeCompartment, modeExtensions, historyCompartment } from "./kernel.js";
+import { createState, applyMode, applyStyle, styleEffects, modeCompartment, modeExtensions, historyCompartment, docSurfaceCompartment, applyDocSurface } from "./kernel.js";
 import { installImagePaste } from "./imagePaste.js";
+import { applyLanguageSupport } from "./language.js";
 import type { LiveOptions } from "./livePreview.js";
+import type { KeymapStyleName } from "../app/keymapModel.js";
 import type { ViewMode } from "../app/settings.js";
+import type { Extension } from "@codemirror/state";
 
 export interface AttachHandlers {
   onDocChanged(dirty: boolean): void;
@@ -45,11 +48,15 @@ class EditorSessions {
     opts: {
       mode: ViewMode;
       live?: LiveOptions;
+      /** 「纯文本编辑」: Markdown verdict for `createState`'s doc surface. */
+      isMarkdown?: boolean;
       wordWrap: boolean;
       fontSize: number;
       lineHeight: number;
       fontFamily?: string;
       lineNumbers: boolean;
+      /** C-09: passed straight to createState (defaults to "sublime" there). */
+      keymapStyle?: KeymapStyleName;
     },
   ): Session {
     let s = this.map.get(id);
@@ -183,6 +190,28 @@ class EditorSessions {
     if (!s) return;
     if (s.view) applyMode(s.view, mode, live);
     else s.state = s.state.update({ effects: modeCompartment.reconfigure(modeExtensions(mode, live)) }).state;
+  }
+
+  /**
+   * 「纯文本编辑」: kick the async native-language chunk load for `path`'s
+   * doc in the background; the support reconfigures the doc-surface
+   * compartment the moment it arrives (no buffer/selection/history touched).
+   * Markdown paths and unknown extensions are no-ops (the md surface is
+   * static; unknown = plain text). Called on attach.
+   */
+  applyLanguage(id: string, path: string | null | undefined): void {
+    const s = this.map.get(id);
+    if (!s) return;
+    applyLanguageSupport(
+      (support) => {
+        const live = this.map.get(id);
+        if (!live) return;
+        const surface = support as Extension;
+        if (live.view) applyDocSurface(live.view, surface);
+        else live.state = live.state.update({ effects: docSurfaceCompartment.reconfigure(surface) }).state;
+      },
+      path,
+    );
   }
 
   applyStyle(id: string, st: Parameters<typeof applyStyle>[1]): void {

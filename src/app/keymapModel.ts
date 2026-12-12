@@ -50,6 +50,13 @@ export interface KeymapEntry {
   noteKey?: string;
   /** context badge: 「编辑器」 for editor-owned, 「输入框」 for input-safe globals */
   scope?: "editor" | "input";
+  /**
+   * C-09 (04 §5.5): row present only under the `sublime` keymap style. The
+   * global tables stay identical, so the *style* difference is carried by these
+   * editor-context rows plus the matching `sublimeLineKeymap` chords the kernel
+   * mounts. `keymapGroups("default")` filters them out; "sublime" shows them.
+   */
+  sublimeOnly?: boolean;
 }
 
 export interface KeymapGroup {
@@ -66,11 +73,16 @@ export type KeymapStyleName = "sublime" | "default";
 
 /**
  * FR-set-02: the settings key selects the table the global keymap dispatches
- * from. Both tables are *identical today* — appendix A froze one chord set and
- * B10 / B45–B47 resolved every conflict inside it, so there is no second preset
- * to offer yet; `DEFAULT_BINDINGS` is where a future non-Sublime preset would
- * live. The seam itself is real and consumed: `App.tsx` resolves the table per
- * keypress, and the behaviour test proves the selection is what fires.
+ * from. The two *global accelerator* tables are intentionally identical — the
+ * strong editor-context chords (deleteLine, moveLine, copyLineDown,
+ * insertBlankLine) need the live EditorView, so they cannot be global
+ * accelerators; they live in the CodeMirror keymap instead, and the real
+ * `keymapStyle` difference is carried there (`sublimeLineKeymap` in mdKeys.ts,
+ * mounted through `lineKeymapCompartment` in kernel.ts) plus the sublime-only
+ * rows of the 键位 view. `DEFAULT_BINDINGS` stays where a future non-Sublime
+ * *global* preset would live; the seam itself is real and consumed: `App.tsx`
+ * resolves the table per keypress, and the behaviour test proves the selection
+ * is what fires.
  */
 export function bindingsForStyle(style: KeymapStyleName): KeyBinding[] {
   return style === "default" ? DEFAULT_BINDINGS : SUBLIME_BINDINGS;
@@ -427,7 +439,38 @@ const EDITOR_ENTRIES: KeymapEntry[] = [
       { cmKey: "Mod-Shift-ArrowDown", win: "Ctrl+Shift+↓", mac: "⌘⇧↓" },
     ],
   },
+  {
+    // C-09 (04 §5.5): the sublime preset's Alt+↑/↓ (CM6's own moveLine
+    // commands). A separate row rather than extra chords on the shared
+    // moveLine row, so `sublimeOnly` can gate it cleanly — the two styles
+    // diff by whole rows, not by chords inside a row.
+    titleKey: "keymap.cmd.moveLineAlt",
+    chords: [
+      { cmKey: "Alt-ArrowUp", win: "Alt+↑", mac: "⌥↑" },
+      { cmKey: "Alt-ArrowDown", win: "Alt+↓", mac: "⌥↓" },
+    ],
+    noteKey: "keymap.note.moveLineAlt",
+    sublimeOnly: true,
+  },
   { titleKey: "keymap.cmd.deleteLine", chords: [{ cmKey: "Mod-Shift-k", win: "Ctrl+Shift+K", mac: "⌘⇧K" }] },
+  {
+    // C-09 (04 §5.5): copy line down, sublime-only. CodeMirror already ships
+    // copyLineDown; the chord was simply never bound outside the sublime preset.
+    titleKey: "keymap.cmd.copyLineDown",
+    chords: [{ cmKey: "Mod-Shift-d", win: "Ctrl+Shift+D", mac: "⌘⇧D" }],
+    sublimeOnly: true,
+  },
+  {
+    // C-09 (04 §5.5): insert a blank line below, sublime-only. §5.5 wrote
+    // `Mod+Enter`, but that chord is frozen to edit.toggleTask (menu accel,
+    // appendix A, the 键位 row) — 裁决 59 moves it to Mod+Shift+Enter, the
+    // closest free chord and the same family Sublime itself uses (Ctrl+Enter /
+    // Ctrl+Shift+Enter). See `sublimeLineKeymap` in mdKeys.ts.
+    titleKey: "keymap.cmd.insertBlankLine",
+    chords: [{ cmKey: "Mod-Shift-Enter", win: "Ctrl+Shift+Enter", mac: "⌘⇧↵" }],
+    noteKey: "keymap.note.insertBlankLine",
+    sublimeOnly: true,
+  },
   { titleKey: "keymap.cmd.selectNext", chords: [{ cmKey: "Mod-d", win: "Ctrl+D", mac: "⌘D" }], noteKey: "keymap.note.selectNext" },
   { id: "edit.selectLine", chords: [{ cmKey: "Mod-l", win: "Ctrl+L", mac: "⌘L" }], noteKey: "keymap.note.selectLine" },
   { id: "edit.selectSyntax", chords: [{ cmKey: "Mod-Shift-m", win: "Ctrl+Shift+M", mac: "⌘⇧M" }] },
@@ -449,8 +492,15 @@ const TABLE_ENTRIES: KeymapEntry[] = [
   },
 ];
 
-export function editorKeymapEntries(): KeymapEntry[] {
-  return EDITOR_ENTRIES;
+/**
+ * C-09: the editor-context rows for a style. "default" drops the `sublimeOnly`
+ * rows so the 键位 view shows the *real* difference between the two presets;
+ * "sublime" (the default argument — the product's shipped keymap style) shows
+ * every row. The contract test reads the sublime set, which is the view a fresh
+ * install shows.
+ */
+export function editorKeymapEntries(style: KeymapStyleName = "sublime"): KeymapEntry[] {
+  return style === "sublime" ? EDITOR_ENTRIES : EDITOR_ENTRIES.filter((e) => !e.sublimeOnly);
 }
 
 export function tableKeymapEntries(): KeymapEntry[] {
@@ -467,9 +517,9 @@ export function documentedInputSafeAccels(): string[] {
   return [...GLOBAL_INPUT_SAFE];
 }
 
-/** every editor/table chord spelling, for the cross-table contract test */
-export function documentedEditorCmKeys(): string[] {
-  return [...EDITOR_ENTRIES, ...TABLE_ENTRIES].flatMap((en) => en.chords.map((c) => c.cmKey));
+/** every editor/table chord spelling for a style, for the cross-table contract test */
+export function documentedEditorCmKeys(style: KeymapStyleName = "sublime"): string[] {
+  return [...editorKeymapEntries(style), ...TABLE_ENTRIES].flatMap((en) => en.chords.map((c) => c.cmKey));
 }
 
 /**
@@ -479,7 +529,7 @@ export function documentedEditorCmKeys(): string[] {
 export function keymapGroups(style: KeymapStyleName = "sublime"): KeymapGroup[] {
   return [
     { id: "global", titleKey: "keymap.group.global", entries: globalKeymapEntries(style) },
-    { id: "editor", titleKey: "keymap.group.editor", entries: EDITOR_ENTRIES },
+    { id: "editor", titleKey: "keymap.group.editor", entries: editorKeymapEntries(style) },
     { id: "table", titleKey: "keymap.group.table", entries: TABLE_ENTRIES },
   ];
 }

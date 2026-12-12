@@ -2,13 +2,14 @@ import { useTabs, useUi, useMode, useEditorInfo, useOutline, type TabMeta, type 
 import type { ViewMode } from "../app/settings.js";
 import { DEFAULT_FONT_SIZE, useSettings } from "../app/settings.js";
 import { t } from "../i18n/index.js";
-import { runCommand } from "../app/commands.js";
+import { commands, runCommand } from "../app/commands.js";
 import { gotoHeadingItem } from "../app/goto.js";
-import { isMarkdownDoc } from "../fs/pathUtil.js";
+import { languageNameForPath } from "../editor/language.js";
 import { useConflict } from "../fs/conflict.js";
 import { statusCells, statusTier, useViewportWidth } from "../app/breakpoints";
 import { encodingLabel, encodingTooltip } from "../app/encodingLabel";
 import { groupThousands, primaryCount, formatFileSize, type DocLength } from "../app/docLength";
+import { readingLabel, readingMinutes, readingSplitLabel } from "../app/readingTime";
 import { formatClock, saveStateKey, saveStateOf } from "../app/saveState";
 import { BREADCRUMB_MAX_CRUMBS, crumbTitle, headingCrumb, trimCrumb, type HeadingCrumb } from "./breadcrumbModel.js";
 import { BrandMark } from "./BrandMark.js";
@@ -88,6 +89,24 @@ export function StatusBar() {
             {formatFileSize(length.bytes)}
           </span>
         )}
+        {/* C-13 阅读时长（《04》§3 C-13 / §5.8 / 裁决 58）: the cell after 文件大小 and
+            before 编码, gated by the same 二级 `cells.words` as 字数/语言 — it is a
+            tier-2 detail like them, so it drops with them under 900px. It reads the same
+            `length` (one `measureDoc` pass), never re-scans: `readingMinutes(len)` divides
+            `len.chars`/`len.words` by the §5.8 constants; the cell shows
+            「阅读 {n} 分钟」/~{n} min read, with 「<1 分钟」/<1 min for anything under a
+            minute (spec: never 0); the hover carries the other reading — the
+            per-script split (中文 X 分钟 · 英文 Y 分钟), same shape as the words cell. */}
+        {hasDoc && cells.words && (
+          <span
+            className="statusbar__cell"
+            data-testid="status-reading"
+            title={readingTitle(length)}
+            aria-label={readingTitle(length)}
+          >
+            {readingLabel(readingMinutes(length))}
+          </span>
+        )}
         {/* §4.2 right end, in contract order: 行列 / 字数 / 编码 / 语言 / 模式 / 缩放.
             编码 (《03》 R-14 / 裁决 53) prints the line ending and BOM the reader already
             detected — FR-file-15 promises 「LF/CRLF 检测并保存时保持」, and a detection with
@@ -106,28 +125,32 @@ export function StatusBar() {
             {encodingLabel(activeTab)}
           </span>
         )}
-        {hasDoc && cells.lang && (
-          <span className="statusbar__cell" data-testid="status-lang">
-            {t(isMarkdownDoc(activeTab?.path, fileExtensions) ? "lang.markdown" : "lang.plain")}
-          </span>
-        )}
+        {hasDoc && cells.lang && <LanguageCell tab={activeTab} extensions={fileExtensions} />}
         {/* F-11: the group name was a hardcoded English "view mode", so a Chinese
             screen reader heard 「view mode」. `aria-pressed` instead of `role=radio`:
             three radios would be the textbook markup, but a radiogroup whose children
             are not radios is worse than no role at all, and the buttons stay real
             buttons (clickable, tabbable, announced as toggled) either way. */}
         <div className="modeswitch" role="group" aria-label={t("status.modeGroup")} data-testid="modeswitch">
-          {MODES.map((m) => (
-            <button
-              key={m.id}
-              className={"modeswitch__btn" + (mode === m.id ? " modeswitch__btn--on" : "")}
-              aria-pressed={mode === m.id}
-              onClick={() => void runCommand(m.cmd)}
-              data-testid={`mode-${m.id}`}
-            >
-              {t(m.key)}
-            </button>
-          ))}
+          {MODES.map((m) => {
+            // 「纯文本编辑」: split/live are Markdown-only surfaces, so on a
+            // plain-text doc those buttons are visibly greyed (FR-nav-06 — the
+            // command gate in App.tsx is the source of truth; this mirrors it).
+            const disabled = !commands.isEnabled(m.cmd);
+            return (
+              <button
+                key={m.id}
+                className={"modeswitch__btn" + (mode === m.id ? " modeswitch__btn--on" : "")}
+                aria-pressed={mode === m.id}
+                aria-disabled={disabled || undefined}
+                disabled={disabled}
+                onClick={() => void runCommand(m.cmd)}
+                data-testid={`mode-${m.id}`}
+              >
+                {t(m.key)}
+              </button>
+            );
+          })}
         </div>
         {/* §4.2 statusbar: right end is 行列/字数/编码/语言/模式/**缩放**. The readout is
             the editor font size relative to the 14px default, i.e. what
@@ -181,6 +204,25 @@ function SaveCell({ tab, conflicted }: { tab: TabMeta; conflicted: boolean }) {
   );
 }
 
+/**
+ * 「纯文本编辑」(2026-12-09): the 语言 cell now names *the file's actual syntax*.
+ * Markdown (incl. untitled) reads 「Markdown」; a known non-md syntax reads its
+ * language name (JavaScript, JSON, Python…); anything else is 纯文本. The name
+ * comes from `@codemirror/language-data`'s description (`languageNameForPath`),
+ * so the readout never contradicts the highlighting the editor eventually
+ * installs — both resolve through the same table. The name is a proper noun
+ * (JavaScript), so it is shown untranslated.
+ */
+function LanguageCell({ tab, extensions }: { tab: TabMeta; extensions: string[] }) {
+  const name = languageNameForPath(tab.path, extensions);
+  const label = name ? (name === "Markdown" ? t("lang.markdown") : name) : t("lang.plain");
+  return (
+    <span className="statusbar__cell" data-testid="status-lang">
+      {label}
+    </span>
+  );
+}
+
 function pathCrumb(path: string | null): string {
   if (!path) return t("status.untitled");
   const parts = path.replace(/\\/g, "/").split("/").filter(Boolean);
@@ -197,6 +239,19 @@ function lengthTitle(len: DocLength): string {
   const chars = `${groupThousands(len.chars)} ${t("status.chars")}`;
   const words = `${groupThousands(len.words)} ${t("status.words")}`;
   return len.chars > 0 && len.words > 0 ? `${chars} · ${words}` : chars;
+}
+
+/**
+ * C-13: the reading-time cell's hover carries the *other reading* (same shape as
+ * `lengthTitle` above — one number in the cell, the derivation in the hover):
+ * how many of those minutes are CJK (逐字) vs Latin (词). Both halves go through
+ * the same `length` (one `measureDoc` pass), so the hover never disagrees with
+ * the cell it sits on. The split itself lives in readingTime.ts next to the
+ * speed constants, so the UI string cannot drift from CJK_PER_MIN / LATIN_WPM
+ * (which the doc's competitor table says may become user-settable one day).
+ */
+function readingTitle(len: DocLength): string {
+  return readingSplitLabel(len);
 }
 
 /**

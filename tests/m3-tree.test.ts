@@ -18,7 +18,6 @@ import {
   toNode,
   type TreeNode,
 } from "../src/fs/tree";
-import { setTreeExtensionsProvider } from "../src/fs/tree";
 import { setQuickExtensionsProvider } from "../src/fs/quickOpen";
 import {
   beginNew,
@@ -60,7 +59,6 @@ beforeEach(async () => {
   useTree.setState({ rootPath: null, nodes: null, loading: false, error: null, truncated: false, selected: null, pendingPrompt: null });
   useQuick.setState({ items: [], loading: false, truncated: false, scanRev: 0 });
   useTabs.getState().closeAll();
-  setTreeExtensionsProvider(() => ["md", "markdown", "txt"]);
   registerFileCommands();
   registerTreeCommands();
 });
@@ -70,13 +68,13 @@ beforeEach(async () => {
 // ---------------------------------------------------------------------------
 
 describe("tree helpers", () => {
-  it("keepEntry: dirs always; files filtered at EVERY level", () => {
-    const exts = ["md"];
+  it("keepEntry: every file is shown — dirs and files alike (「纯文本编辑」)", () => {
+    const exts = ["md"]; // retained signature; the list no longer filters
     expect(keepEntry(entry("x.md", "/Root/x.md", false), exts)).toBe(true);
-    expect(keepEntry(entry("x.png", "/Root/x.png", false), exts)).toBe(false);
+    expect(keepEntry(entry("x.png", "/Root/x.png", false), exts)).toBe(true);
     expect(keepEntry(entry("deep", "/Root/sub/deep", true), exts)).toBe(true);
     expect(keepEntry(entry("c.md", "/Root/sub/c.md", false), exts)).toBe(true);
-    expect(keepEntry(entry("c.bin", "/Root/sub/c.bin", false), exts)).toBe(false);
+    expect(keepEntry(entry("c.bin", "/Root/sub/c.bin", false), exts)).toBe(true);
   });
 
   it("sortNodes puts dirs first, natural order within", () => {
@@ -133,15 +131,14 @@ describe("tree helpers", () => {
 // ---------------------------------------------------------------------------
 
 describe("tree store", () => {
-  it("loadRoot filters by extension at the root level", async () => {
+  it("loadRoot shows every file (「纯文本编辑」: no extension filter)", async () => {
     useTree.getState().setRoot(ROOT);
     await vi.waitFor(() => expect(useTree.getState().nodes).not.toBeNull());
     const names = useTree.getState().nodes!.map((n) => n.name);
-    expect(names).toEqual(["sub", "a.md", "b.md", "notes.txt"]); // dirs first, natural
-    expect(names).not.toContain("image.png");
+    expect(names).toEqual(["sub", "a.md", "b.md", "image.png", "notes.txt"]); // dirs first, natural
   });
 
-  it("toggle loads a dir lazily and filters its files too (FR-file-02 every level)", async () => {
+  it("toggle loads a dir lazily and shows its files too (every level)", async () => {
     useTree.getState().setRoot(ROOT);
     await vi.waitFor(() => expect(useTree.getState().nodes).not.toBeNull());
     await useTree.getState().toggle("/Root/sub", true);
@@ -149,7 +146,6 @@ describe("tree store", () => {
     expect(sub.expanded).toBe(true);
     expect(sub.loaded).toBe(true);
     expect(sub.children!.map((n) => n.name)).toEqual(["inner", "c.md", "deep.txt"]);
-    expect(sub.children!.some((n) => n.name.endsWith(".txt") === false && n.name === "image.png")).toBe(false);
     await useTree.getState().toggle("/Root/sub", false);
     expect(findNode(useTree.getState().nodes!, "/Root/sub")!.expanded).toBe(false);
   });
@@ -175,13 +171,15 @@ describe("tree store", () => {
     expect(useTree.getState().nodes!.map((n) => n.name)).toContain("rootlevel.md");
   });
 
-  it("addEntry/dropEntry/renameEntry keep sort + filtered visibility", async () => {
+  it("addEntry/dropEntry/renameEntry keep sort + show every kind of file", async () => {
     useTree.getState().setRoot(ROOT);
     await vi.waitFor(() => expect(useTree.getState().nodes).not.toBeNull());
     useTree.getState().addEntry(ROOT, entry("z.md", "/Root/z.md", false));
-    expect(useTree.getState().nodes!.map((n) => n.name)).toEqual(["sub", "a.md", "b.md", "notes.txt", "z.md"]);
-    useTree.getState().addEntry(ROOT, entry("skip.png", "/Root/skip.png", false));
-    expect(useTree.getState().nodes!.some((n) => n.name === "skip.png")).toBe(false);
+    expect(useTree.getState().nodes!.map((n) => n.name)).toEqual(["sub", "a.md", "b.md", "image.png", "notes.txt", "z.md"]);
+    // a non-text extension is still listed — visibility is no longer filtered
+    // (opening it is what refuses binary, at the read gate)
+    useTree.getState().addEntry(ROOT, entry("logo.png", "/Root/logo.png", false));
+    expect(useTree.getState().nodes!.some((n) => n.name === "logo.png")).toBe(true);
 
     useTree.getState().addEntry("/Root/sub", entry("n.md", "/Root/sub/n.md", false));
     await useTree.getState().toggle("/Root/sub", true);
@@ -320,7 +318,9 @@ describe("quick open", () => {
 
   it("load() populates the index and rescan() bumps the revision", async () => {
     await useQuick.getState().load(ROOT);
-    expect(useQuick.getState().items.length).toBe(5);
+    // every file, whatever its extension — quick-open is where non-Markdown
+    // text files are found (「纯文本编辑」)
+    expect(useQuick.getState().items.length).toBe(6);
     expect(useQuick.getState().items[0]?.rel).toBe("a.md");
     const rev = useQuick.getState().scanRev;
     useQuick.getState().rescan();
@@ -357,11 +357,11 @@ describe("quick open", () => {
     expect(() => searchItems(items, "***", 5)).not.toThrow();
   });
 
-  it("index honors the configured extension filter", async () => {
+  it("the index is not filtered by the configured extension list (「纯文本编辑」)", async () => {
     setQuickExtensionsProvider(() => ["md"]);
     await useQuick.getState().load(ROOT);
-    expect(useQuick.getState().items.every((i) => i.rel.endsWith(".md"))).toBe(true);
-    setQuickExtensionsProvider(() => ["md", "markdown", "mdown", "mdx", "txt"]);
+    expect(useQuick.getState().items.length).toBe(6); // all files, not just .md
+    setQuickExtensionsProvider(() => []);
   });
 });
 

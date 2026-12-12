@@ -14,15 +14,17 @@
  *    (it never patches back), so the store can settle in one pass.
  *  - defaultViewMode -> re-resolve the *active* document that has no explicit
  *    per-document mode (FR-mode-06 keeps overrides winning).
- *  - fileExtensions -> re-read the file tree: FR-file-02 says the extension
- *    filter is what the tree shows, so a filter change must repaint now.
+ *  - fileExtensions -> 「纯文本编辑」(2026-12-09): this list no longer filters the
+ *    tree or quick-open (every file is shown), so a change needs no re-read.
+ *    It *does* decide the Markdown verdict, and every consumer of that verdict
+ *    (statusbar 语言 cell, mode buttons, command gates) reads it lazily from the
+ *    store and already subscribes to `settings`, so the repaint is automatic.
  *  - the OS theme query -> repaint while 跟随系统 is selected (F-16). Read-only from the
  *    store's point of view: it calls `applyTheme`, never `patch()`, so the OS's mind is never
  *    written back into `settings.json`.
  */
 import { useSettings } from "./settings.js";
 import { applyDefaultModeToOpenDocs, syncUiFromSettings } from "./stores.js";
-import { useTree } from "../fs/tree.js";
 import { applyTheme, watchSystemTheme } from "./themeMode.js";
 
 export function wireSettingsEffects(): () => void {
@@ -33,8 +35,6 @@ export function wireSettingsEffects(): () => void {
         syncUiFromSettings();
       if (next.defaultViewMode !== prev.defaultViewMode)
         applyDefaultModeToOpenDocs(next.defaultViewMode);
-      if (next.fileExtensions.join(",") !== prev.fileExtensions.join(","))
-        useTree.getState().refresh();
     },
   );
 

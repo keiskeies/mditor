@@ -64,6 +64,7 @@ export function EditorArea() {
     const s = useSettings.getState().settings;
     const seed = () =>
       editorSessions.ensure(tab.id, "", {
+        isMarkdown: useMode.getState().isMarkdownDoc(tab),
         mode: useMode.getState().modeFor(tab.path ?? tab.id),
         live: liveOptionsFor(tab.path ?? tab.id),
         wordWrap: s.wordWrap,
@@ -71,6 +72,9 @@ export function EditorArea() {
         lineHeight: s.lineHeight,
         fontFamily: s.fontFamily,
         lineNumbers: s.showLineNumbers,
+        // C-09: the editor keymap style (sublime-only line chords) is part of the
+        // kernel options from the very first mount.
+        keymapStyle: s.keymapStyle,
       });
     if (!editorSessions.has(tab.id)) {
       if (tab.path) {
@@ -82,6 +86,7 @@ export function EditorArea() {
             // the *initial document*, not an undoable edit. (Seeding "" and
             // replaceDoc-ing afterwards let two Ctrl+Zs wipe the buffer.)
             editorSessions.ensure(tab.id, r.text, {
+              isMarkdown: useMode.getState().isMarkdownDoc(tab),
               mode: useMode.getState().modeFor(tab.path ?? tab.id),
               live: liveOptionsFor(tab.path ?? tab.id),
               wordWrap: s.wordWrap,
@@ -89,6 +94,7 @@ export function EditorArea() {
               lineHeight: s.lineHeight,
               fontFamily: s.fontFamily,
               lineNumbers: s.showLineNumbers,
+              keymapStyle: s.keymapStyle,
             });
             useTabs.getState().setSavedMtime(tab.id, r.mtimeMs); // FR-file-09 baseline
             setDocText(r.text);
@@ -135,6 +141,9 @@ export function EditorArea() {
       onCursor: (line, col) => setCursor(line, col),
     });
     if (cmView) {
+      // 「纯文本编辑」: kick the async native-language chunk load for a
+      // non-Markdown document (md and unknown-ext files are no-ops).
+      editorSessions.applyLanguage(tabId, tab?.path);
       // The caret comes to a freshly mounted editor *unless* something else already
       // claimed it while the document was being read. The gap is real: `openFile` attaches
       // the view before `bridge().readFile()` resolves, so anything the user opened in
@@ -171,8 +180,12 @@ export function EditorArea() {
       // F-17: the two writing switches go to the editor as one style object so
       // `writingCompartment` is reconfigured once per change.
       writing: { focus: settings.focusMode, typewriter: settings.typewriterMode },
+      // C-09: the editor keymap style follows `keymapStyle` through the same
+      // style seam — switching 键位风格 reconfigures the line-keymap compartment
+      // in the live view, with no remount.
+      keymapStyle: settings.keymapStyle,
     });
-  }, [tabId, ready, mode, tab?.path, settings.wordWrap, settings.fontSize, settings.lineHeight, settings.fontFamily, settings.showLineNumbers, settings.liveHideMarkers, settings.focusMode, settings.typewriterMode]);
+  }, [tabId, ready, mode, tab?.path, settings.wordWrap, settings.fontSize, settings.lineHeight, settings.fontFamily, settings.showLineNumbers, settings.liveHideMarkers, settings.focusMode, settings.typewriterMode, settings.keymapStyle]);
 
   // no active tab -> drop preview state
   useEffect(() => {
