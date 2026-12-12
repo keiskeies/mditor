@@ -1587,3 +1587,43 @@ jsdom 画不出墨，纹理只能走带外探针（零新依赖，CDP 驱动真 
 3. **纵向容差 0.12 是量具口径**（设备像素量化），非用户可感阈值；字体或步进若变化应重新裁决 `bandFraction`，而非再放宽容差。
 4. **移动端 <600px 隐藏 minimap**，小屏未复核；**只量深色主题**（探针页钉 `data-theme="dark"`）。
 5. **组件启动瞬间若字体未解析会走一帧回退拉伸**（评审 #3）：CM 在 `EditorView` 构造时同步解析字宽，首次 paint 前 getter 已返回真值，实际闪烁窗口近乎不存在且任一 repaint 即自愈，故未加额外触发机制；若未来观察到首帧拉伸，应在「字宽解析完成」事件上补一次 repaint。
+## 32. 追加轮（v1.0.49）：树里点击「已打开但非激活」的文件，标签自动切回该文件（B73）
+
+用户 2026-12-13 在已安装桌面版上报：「已经打开的文件，切换到别的文件标签后，左侧再次点击这个文件，tab 不会自动切换到这个文件」。本机已换装该版本复核。
+
+### 32.1 根因（jsdom 先红后绿）
+
+`openFile(path, { forceReloadIfClean: true })` 的重读分支**绕过**了 `tabs.open`：
+
+```
+if (existing && (opts.forceReloadIfClean || opts.forceReload)) {
+  tabId = existing.id;      // ← 只读磁盘复用 id, 没有任何 setActive
+} else {
+  tabId = nextTabId();
+  tabs.open({ id: tabId, path, name, ... });  // ← 唯一对已知 path 设 activeId 的地方
+}
+```
+
+而 `tabs.open` 对已存在路径会 `findByPath` 命中即 `set({ activeId: existing.id })`。因此从树 / 快开 / 欢迎页最近文件点一个已在标签条上的文件（且不是当前激活 tab）时，走重读分支**悄悄重读磁盘一次但不切标签**——`tab` 不自动跳转，编辑器还停在别的文件上。
+
+### 32.2 修复（一行）
+
+`src/fs/docs.ts` 重读分支补 `tabs.setActive(existing.id)`；「已打开 → 切回」是树点击的固有语义，重读磁盘刷新内容的既有行为（`forceReloadIfClean` 对干净 tab 重读、脏 tab 保留缓冲）不变。
+
+### 32.3 取证（jsdom，先红后绿）
+
+先写临时复现测试（`__tmp-tree-reactivate.test.tsx`）：打开 alpha.md → 点 beta.md → 树里再点 alpha.md，断言 `activeId` 切回 alpha 且不叠重复标签。修复前红（`Received: "t2"`，activeId 停在 beta），修复后绿。随后删除临时文件，把用例固化为 `tests/m12-functional-sweep.test.tsx` 的**B73 回归**（`m12` 64 → 65 例）。
+
+### 32.4 门禁（本轮末次实测，全部重测不引用上一轮）
+
+| 门禁 | 结果 |
+|---|---|
+| `tsc -p tsconfig.json --noEmit` | 退出 0 |
+| `eslint src --max-warnings 0` | 退出 0（无告警） |
+| `npm run test:unit` | **161 files / 2,734 tests**（v1.0.48 是 2,733；+1 = `m12-functional-sweep` 64 → 65 新增 B73 回归用例） |
+| 结构契约（`m-doc-structure-contract`） | 11/11（§11 末行须与表头版本 v1.0.49 一致） |
+| `npm run test:layout`（`--no-file-parallelism`） | **33/33** |
+| `npm run test:focus` | **10/10** |
+| `npm run test:perf` | m5 **4/4** + m4 **13/13**（顺序单跑）；keystroke P50 5.74ms / P95 10.17ms ≤ 30ms |
+
+**未收口（如实）**：仅改了 `src/fs/docs.ts` 一行 + 一个 jsdom 回归用例，未重编 exe 故无本轮产物哈希；真实桌面点按由用户已安装版本复核，等价于 v1.0.48 行为基线之上的单点修复。

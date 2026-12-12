@@ -203,6 +203,11 @@ export async function openFile(
     let tabId: string;
     if (existing && (opts.forceReloadIfClean || opts.forceReload)) {
       tabId = existing.id;
+      // B73: reopening an already-open tab through the tree must also activate it —
+      // `tabs.open` is the only call site that sets activeId for a known path, and
+      // this branch used to bypass it, so clicking a file in the tree after switching
+      // tabs left the old tab active. (jsdom repro: r2-tree-reactivate)
+      tabs.setActive(existing.id);
     } else {
       // FR-file-03: never exceed the tab cap silently (see makeRoomForTab)
       if (!makeRoomForTab()) return { ok: false, error: TAB_CAP_ERROR };

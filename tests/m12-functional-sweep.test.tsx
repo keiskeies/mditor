@@ -673,6 +673,23 @@ describe("sidebar (FR-file-01/11/12, FR-nav-01, FR-search-04)", () => {
     await waitFor(() => expect(screen.queryByTestId("tree-renamed.md")).toBeNull());
   });
 
+  it("B73: clicking a tree row for an already-open tab activates that tab again", async () => {
+    render(<App />);
+    await openWorkspaceRoot();
+    // open alpha, then beta: beta is active
+    fireEvent.click(screen.getByTestId("tree-alpha.md"));
+    await waitFor(() => expect(useTabs.getState().active()!.name).toBe("alpha.md"));
+    fireEvent.click(screen.getByTestId("tree-beta.md"));
+    await waitFor(() => expect(useTabs.getState().active()!.name).toBe("beta.md"));
+    const alphaId = useTabs.getState().tabs.find((t) => t.path === "/Root/alpha.md")!.id;
+
+    // 左侧树再点已打开的 alpha —— 期望 tab 切回 alpha, 且不叠重复 tab
+    fireEvent.click(screen.getByTestId("tree-alpha.md"));
+    await waitFor(() => expect(useTabs.getState().activeId).toBe(alphaId));
+    expect(useTabs.getState().tabs.filter((t) => t.path === "/Root/alpha.md")).toHaveLength(1);
+    expect(useTabs.getState().tabs).toHaveLength(2);
+  });
+
   it("file.copyPath puts the selected path on the clipboard bridge (FR-file-12)", async () => {
     render(<App />);
     await openWorkspaceRoot();
